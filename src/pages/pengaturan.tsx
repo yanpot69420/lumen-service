@@ -40,7 +40,7 @@ export function PengaturanPage() {
         {canSeeMoney(user.role) && <WaSection />}
         {canSeeMoney(user.role) && <BackupSection />}
         <p className="pb-4 text-center text-xs text-slate-300">
-          {BRAND_NAME} v0.1 — data tersimpan di perangkat ini.
+          {BRAND_NAME} v1.1 — data tersimpan di perangkat ini.
         </p>
       </PageBody>
     </>

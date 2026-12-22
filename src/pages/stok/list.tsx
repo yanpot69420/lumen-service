@@ -6,13 +6,13 @@ import { FirstPhoto } from "@/components/photos";
 import { PurchaseHistory } from "@/components/purchase-correction";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
-import { Field, Input, RpInput, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, QtyInput, RpInput, Select, Textarea } from "@/components/ui/field";
 import { EmptyState } from "@/components/ui/misc";
 import { Sheet } from "@/components/ui/sheet";
 import { Tag, UnitStatusTag } from "@/components/ui/status-tag";
 import { useToast } from "@/components/ui/toast";
 import { db } from "@/db/db";
-import { adjustPart as adjustPartStock, restockPart, savePart, sellPart } from "@/db/parts";
+import { adjustPart as adjustPartStock, averageCost, restockPart, savePart, sellPart } from "@/db/parts";
 import type { CashMethod, Part } from "@/db/types";
 import { cn } from "@/lib/cn";
 import { daysSince, rp } from "@/lib/format";
@@ -231,7 +231,7 @@ function PartTab() {
     }, { replace: true });
   }
   const [sellOpen, setSellOpen] = useState(false);
-  const [restokPart, setRestokPart] = useState<Part | null>(null);
+  const [restokId, setRestokId] = useState<string | null>(null);
   const [adjustPart, setAdjustPart] = useState<Part | null>(null);
   const [purchasePart, setPurchasePart] = useState<Part | null>(null);
   const [initialPaymentMethod, setInitialPaymentMethod] = useState<CashMethod>("tunai");
@@ -246,7 +246,7 @@ function PartTab() {
   });
   const [sale, setSale] = useState({
     partId: "",
-    qty: 1,
+    qty: 1 as number | null,
     harga: 0,
     method: "tunai" as CashMethod,
   });
@@ -307,10 +307,10 @@ function PartTab() {
   const PartRow = money ? "button" : "div";
 
   async function doSell() {
-    if (!selPart || busy) return;
+    if (!selPart || !sale.qty || busy) return;
     setBusy(true);
     try {
-      await sellPart(user, sale);
+      await sellPart(user, { ...sale, qty: sale.qty });
       toast("Penjualan tercatat di Kas");
       setSellOpen(false);
     } finally {
@@ -518,7 +518,7 @@ function PartTab() {
                 className="flex-1"
                 onClick={() => {
                   setFormOpen(false);
-                  setRestokPart(editing);
+                  setRestokId(editing.id);
                 }}
               >
                 <PackagePlus /> Restok
@@ -528,7 +528,8 @@ function PartTab() {
                 className="flex-1"
                 onClick={() => {
                   setFormOpen(false);
-                  setAdjustPart(editing);
+                  // Mulai dari jumlah terbaru, bukan salinan saat form dibuka.
+                  setAdjustPart(parts?.find((p) => p.id === editing.id) ?? editing);
                 }}
               >
                 <SlidersHorizontal /> Penyesuaian
@@ -569,16 +570,7 @@ function PartTab() {
           {selPart && <p className="rounded-xl bg-slate-50 p-3 text-sm [overflow-wrap:anywhere]">{selPart.nama}</p>}
           <div className="grid grid-cols-2 gap-4">
             <Field label="Jumlah">
-              <Input
-                inputMode="numeric"
-                value={sale.qty}
-                onChange={(e) =>
-                  setSale({
-                    ...sale,
-                    qty: Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1),
-                  })
-                }
-              />
+              <QtyInput value={sale.qty} onChange={(qty) => setSale({ ...sale, qty })} />
             </Field>
             <Field label="Harga /pcs">
               <RpInput value={sale.harga} onChange={(n) => setSale({ ...sale, harga: n })} />
@@ -590,15 +582,18 @@ function PartTab() {
               onChange={(m) => setSale({ ...sale, method: m })}
             />
           </Field>
-          {selPart && (
+          {selPart && (sale.qty ?? 0) > selPart.stok && (
+            <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700">Stok hanya {selPart.stok} pcs.</p>
+          )}
+          {selPart && !!sale.qty && sale.qty <= selPart.stok && (
             <p className="rounded-xl bg-slate-50 p-3 text-sm">
-              Total: <b>{rp(sale.harga * sale.qty)}</b> — masuk Kas otomatis.
+              {sale.qty} pcs × {rp(sale.harga)} = <b>{rp(sale.harga * sale.qty)}</b> — masuk Kas otomatis. Stok {selPart.stok} → <b>{selPart.stok - sale.qty}</b>.
             </p>
           )}
           <Button
             size="lg"
             className="w-full"
-            disabled={!sale.partId || sale.harga <= 0 || busy}
+            disabled={!selPart || !sale.qty || sale.qty > selPart.stok || sale.harga <= 0 || busy}
             onClick={doSell}
           >
             Catat Penjualan
@@ -606,8 +601,8 @@ function PartTab() {
         </div>
       </Sheet>
 
-      <RestokSheet part={restokPart} onClose={() => setRestokPart(null)} />
-      <AdjustSheet part={adjustPart} onClose={() => setAdjustPart(null)} />
+      <RestokSheet part={parts?.find((p) => p.id === restokId) ?? null} onClose={() => setRestokId(null)} />
+      <AdjustSheet part={adjustPart} onClose={() => setAdjustPart(null)} onCorrectPurchase={(part) => { setAdjustPart(null); setPurchasePart(part); }} />
       {purchasePart && <PurchaseHistory part={purchasePart} onClose={() => setPurchasePart(null)} />}
     </div>
   );
@@ -617,33 +612,29 @@ function PartTab() {
 function RestokSheet({ part, onClose }: { part: Part | null; onClose: () => void; }) {
   const user = useUser();
   const toast = useToast();
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState<number | null>(null);
   const [biaya, setBiaya] = useState(0);
   const [method, setMethod] = useState<CashMethod>("tunai");
   const [busy, setBusy] = useState(false);
   const [lastId, setLastId] = useState<string | null>(null);
+  // Isian lama tidak boleh muncul lagi saat barang yang sama direstok kembali.
+  if (!part && lastId !== null) setLastId(null);
   if (part && part.id !== lastId) {
     setLastId(part.id);
-    setQty(1);
+    setQty(null);
     setBiaya(0);
     setMethod("tunai");
   }
   if (!part) return null;
 
   return (
-    <Sheet open onClose={onClose} title="Restok Sparepart">
+    <Sheet open onClose={onClose} title="Restok Sparepart" busy={busy}>
       <div className="space-y-4">
         <p className="rounded-xl bg-slate-50 p-3 text-sm font-semibold [overflow-wrap:anywhere]">{part.nama}</p>
         <Field label="Jumlah masuk" required>
-          <Input
-            inputMode="numeric"
-            value={qty}
-            onChange={(e) =>
-              setQty(Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1))
-            }
-          />
+          <QtyInput value={qty} onChange={setQty} placeholder="Jumlah pcs yang baru datang" />
         </Field>
-        <Field label="Total biaya pembelian" hint="0 bila tidak lewat kas (mis. sudah dibayar terpisah).">
+        <Field label="Total biaya pembelian" hint="Total seluruh barang, bukan harga per pcs. 0 bila tidak lewat kas (mis. sudah dibayar terpisah).">
           <RpInput value={biaya} onChange={setBiaya} />
         </Field>
         {biaya > 0 && (
@@ -651,14 +642,17 @@ function RestokSheet({ part, onClose }: { part: Part | null; onClose: () => void
             <MethodPicker value={method} onChange={setMethod} />
           </Field>
         )}
-        <p className="rounded-xl bg-slate-50 p-3 text-sm">
-          Stok: {part.stok} → <b>{part.stok + qty}</b>
-        </p>
+        {qty ? <div className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm">
+          <p>Stok: {part.stok} + {qty} = <b>{part.stok + qty} pcs</b></p>
+          {biaya > 0 && <p>Harga beli barang ini: <b>{rp(biaya / qty)}</b> /pcs</p>}
+          {biaya > 0 && <p>Modal rata-rata: {rp(part.hargaModal)} → <b>{rp(averageCost(part, qty, biaya))}</b> /pcs</p>}
+        </div> : <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-500">Stok sekarang {part.stok} pcs. Isi jumlah barang yang masuk.</p>}
         <Button
           size="lg"
           className="w-full"
-          disabled={busy}
+          disabled={!qty || busy}
           onClick={async () => {
+            if (!qty || busy) return;
             setBusy(true);
             try {
               await restockPart(user, part.id, qty, biaya, method);
@@ -677,28 +671,29 @@ function RestokSheet({ part, onClose }: { part: Part | null; onClose: () => void
 }
 
 /** Penyesuaian/opname: wajib alasan, audit mencatat nilai sebelum → sesudah. */
-function AdjustSheet({ part, onClose }: { part: Part | null; onClose: () => void; }) {
+function AdjustSheet({ part, onClose, onCorrectPurchase }: { part: Part | null; onClose: () => void; onCorrectPurchase: (part: Part) => void; }) {
   const user = useUser();
   const toast = useToast();
-  const [stok, setStok] = useState(0);
+  const [stok, setStok] = useState<number | null>(null);
   const [alasan, setAlasan] = useState("");
   const [busy, setBusy] = useState(false);
   const [lastId, setLastId] = useState<string | null>(null);
   if (!part && lastId !== null) setLastId(null);
   if (part && part.id !== lastId) {
     setLastId(part.id);
-    setStok(part.stok);
+    setStok(null);
     setAlasan("");
   }
   if (!part) return null;
 
   return (
-    <Sheet open onClose={onClose} title="Penyesuaian Stok">
+    <Sheet open onClose={onClose} title="Penyesuaian Stok" busy={busy}>
       <div className="space-y-4">
         <p className="rounded-xl bg-slate-50 p-3 text-sm font-semibold [overflow-wrap:anywhere]">{part.nama}</p>
-        <p className="rounded-xl bg-accent-50 p-3 text-xs leading-relaxed text-accent-900">Untuk hasil hitung fisik atau barang rusak. Penyesuaian tidak mengubah kas. Jika jumlah atau harga pembelian salah input, gunakan Koreksi Pembelian.</p>
-        <Field label="Stok hasil hitung fisik" required>
-          <RpInput value={stok} onChange={setStok} />
+        <p className="rounded-xl bg-accent-50 p-3 text-xs leading-relaxed text-accent-900">Untuk hasil hitung fisik atau barang rusak. Penyesuaian tidak mengubah kas maupun modal per pcs.</p>
+        <Button variant="outline" className="h-auto min-h-11 w-full whitespace-normal py-2 text-xs" onClick={() => onCorrectPurchase(part)}>Salah ketik saat restok? Buka Koreksi Pembelian</Button>
+        <Field label="Stok hasil hitung fisik" required hint="Isi jumlah total yang ada di rak, bukan selisihnya. Isi 0 bila habis.">
+          <QtyInput value={stok} onChange={setStok} placeholder={`Tercatat ${part.stok} pcs`} />
         </Field>
         <Field label="Alasan" required hint="Contoh: opname bulanan, 1 pcs rusak/pecah, selisih hitung.">
           <Input value={alasan} onChange={(e) => setAlasan(e.target.value)} />
@@ -706,17 +701,18 @@ function AdjustSheet({ part, onClose }: { part: Part | null; onClose: () => void
         <p
           className={cn(
             "rounded-xl p-3 text-sm",
-            stok === part.stok ? "bg-slate-50" : "bg-accent-50 text-accent-800",
+            stok === null || stok === part.stok ? "bg-slate-50" : "bg-accent-50 text-accent-800",
           )}
         >
-          {part.stok} → <b>{stok}</b>{" "}
-          {stok !== part.stok && `(selisih ${stok - part.stok})`}
+          {stok === null ? <>Stok tercatat {part.stok} pcs.</> : <>Stok {part.stok} → <b>{stok} pcs</b>{" "}
+          {stok === part.stok ? "(sudah sesuai)" : `(${stok > part.stok ? "bertambah" : "berkurang"} ${Math.abs(stok - part.stok)})`}</>}
         </p>
         <Button
           size="lg"
           className="w-full"
-          disabled={!alasan.trim() || stok === part.stok || busy}
+          disabled={!alasan.trim() || stok === null || stok === part.stok || busy}
           onClick={async () => {
+            if (stok === null || busy) return;
             setBusy(true);
             try {
               await adjustPartStock(user, part.id, stok, alasan.trim(), part.stok);

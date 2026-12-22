@@ -6,7 +6,7 @@ import { PhotoManager } from "@/components/photos";
 import { useServiceAction } from "@/components/use-service-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, RpInput, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, QtyInput, RpInput, Select, Textarea } from "@/components/ui/field";
 import { Row } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/dialog";
 import { Tag, TicketStatusTag } from "@/components/ui/status-tag";
@@ -75,9 +75,10 @@ export function ServisDetailPage() {
   const [partModal, setPartModal] = useState(false);
   const [partId, setPartId] = useState("");
   const selectedPart = parts?.find((part) => part.id === partId);
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState<number | null>(1);
   const [cancelModal, setCancelModal] = useState<Ticket | null>(null);
   const [refundDp, setRefundDp] = useState(true);
+  const [returnParts, setReturnParts] = useState<boolean | null>(null);
   const [editModal, setEditModal] = useState<Ticket | null>(null);
   const [editF, setEditF] = useState({
     customerName: "",
@@ -157,7 +158,8 @@ export function ServisDetailPage() {
       nota: ticket.noNota,
       tipe: `${ticket.brand} ${ticket.model}`.trim(),
       keluhan: ticket.keluhan,
-      estimasi: rp(total),
+      // Biaya belum ditentukan saat penerimaan; jangan mengirim "Rp0".
+      estimasi: total > 0 || ticket.hargaFinal ? rp(total) : "menunggu hasil pengecekan",
       toko,
     });
     window.open(waLink(ticket.phone, text), "_blank");
@@ -392,6 +394,7 @@ export function ServisDetailPage() {
               onClick={() => {
                 setNote("");
                 setRefundDp(true);
+                setReturnParts(null);
                 setMethod("tunai");
                 setCancelModal(ticket);
               }}
@@ -518,20 +521,17 @@ export function ServisDetailPage() {
           </Field>
           {selectedPart && <p className="rounded-xl bg-slate-50 p-3 text-sm [overflow-wrap:anywhere]">{selectedPart.nama}</p>}
           <Field label="Jumlah">
-            <Input
-              inputMode="numeric"
-              value={qty}
-              onChange={(e) =>
-                setQty(Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1))
-              }
-            />
+            <QtyInput value={qty} onChange={setQty} />
           </Field>
+          {selectedPart && !!qty && (qty > selectedPart.stok
+            ? <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700">Stok hanya {selectedPart.stok} pcs.</p>
+            : <p className="rounded-xl bg-slate-50 p-3 text-sm">Stok {selectedPart.stok} → <b>{selectedPart.stok - qty} pcs</b>, biaya nota +{rp(selectedPart.hargaJual * qty)}.</p>)}
           <Button
             size="lg"
             className="w-full"
-            disabled={!partId || busy}
+            disabled={!selectedPart || !qty || qty > selectedPart.stok || busy}
             onClick={async () => {
-              if (!ticket || busy) return;
+              if (!ticket || !qty || busy) return;
               setBusy(true);
               try {
                 await run(() => usePart(user, ticket, partId, qty), {
@@ -563,6 +563,24 @@ export function ServisDetailPage() {
               placeholder="Pelanggan tidak setuju harga / minta unit kembali…"
             />
           </Field>
+          {ticket.partsUsed.length > 0 && (
+            <fieldset className="space-y-2 rounded-xl bg-accent-50 p-4">
+              <legend className="sr-only">Sparepart pada nota</legend>
+              <p className="text-sm font-semibold">Sparepart di nota ini diapakan?</p>
+              <p className="text-xs text-slate-600 [overflow-wrap:anywhere]">{ticket.partsUsed.map((p) => `${p.qty}× ${p.nama}`).join(", ")}</p>
+              {(
+                [
+                  [true, "Masih utuh, kembalikan ke stok"],
+                  [false, "Sudah terpakai/rusak (stok tetap berkurang, modal dibebankan ke laba)"],
+                ] as const
+              ).map(([val, label]) => (
+                <label key={String(val)} className="flex items-start gap-2 text-sm">
+                  <input type="radio" name="return-parts" className="mt-1" checked={returnParts === val} onChange={() => setReturnParts(val)} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          )}
           {ticket.dp > 0 && (
             <div className="space-y-2 rounded-xl bg-slate-50 p-4">
               <p className="text-sm font-semibold">DP {rp(ticket.dp)} diapakan?</p>
@@ -590,7 +608,7 @@ export function ServisDetailPage() {
             variant="destructive"
             size="lg"
             className="w-full"
-            disabled={!note.trim() || busy}
+            disabled={!note.trim() || (ticket.partsUsed.length > 0 && returnParts === null) || busy}
             onClick={async () => {
               if (!ticket || busy) return;
               setBusy(true);
@@ -599,6 +617,7 @@ export function ServisDetailPage() {
                   note: note.trim(),
                   refundDp: ticket.dp > 0 ? refundDp : undefined,
                   method,
+                  returnParts: returnParts ?? undefined,
                 }), {
                   pending: "Membatalkan servis…",
                   success: "Servis dibatalkan",

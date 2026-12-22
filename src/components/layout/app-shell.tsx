@@ -49,7 +49,7 @@ export function SyncPill({ light = false }: { light?: boolean; }) {
       <span className={tone}>{waiting ? s.blocked > 0 ? "Antrean tertahan" : "Menunggu pengiriman" : m.text}</span>
       {s.error && <span className={cn("w-full break-words", light ? "text-accent-700" : "text-accent-400")}>{s.error}</span>}
       {s.state === "error" && <><button onClick={() => { void syncNow(); }} className="underline">Coba lagi</button><NavLink to="/app/pengaturan" className="underline">Simpan backup</NavLink></>}
-      {s.blocked > 0 && <span className="w-full">{s.blocked} perubahan menunggu akun pembuat atau transaksi sebelumnya.</span>}
+      {s.blocked > 0 && <span className="w-full">{s.rejected.length > 0 ? `${s.rejected.length} transaksi perlu diselesaikan di Rincian sinkronisasi.` : `${s.blocked} perubahan menunggu akun pembuat atau transaksi sebelumnya.`}</span>}
       {(s.pending > 0 || s.state === "error") && <NavLink to="/app/sinkronisasi" className="underline">Rincian sinkronisasi</NavLink>}
       {s.pending > 0 && (
         <span className={cn("ml-auto rounded-full px-1.5 text-[10px]", light ? "bg-brand-100 text-brand-700" : "bg-white/10")}>

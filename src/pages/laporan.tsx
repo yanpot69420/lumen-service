@@ -98,6 +98,8 @@ export function LaporanPage() {
             </Row>
             <div className="my-2 border-t border-slate-100" />
             <Row label="Prive (di luar laba)">{rp(r.prive)}</Row>
+            {r.lainnyaIn > 0 && <Row label="Kas masuk “Lainnya” (di luar laba)">{rp(r.lainnyaIn)}</Row>}
+            {r.lainnyaOut > 0 && <Row label="Kas keluar “Lainnya” (di luar laba)">{rp(r.lainnyaOut)}</Row>}
           </CardContent>
         </Card>
 

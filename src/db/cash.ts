@@ -117,6 +117,7 @@ export async function requestCorrection(user: User, id: string, after: { amount:
     amount(after.amount); if (!reason.trim()) throw new Error("Alasan wajib diisi");
     const entry = await db.cash.get(id); if (!entry) throw new Error("Transaksi tidak ditemukan");
     if (displayed && (entry.amount !== displayed.amount || entry.note !== displayed.note || entry.voided !== displayed.voided)) throw new Error("Transaksi sudah berubah. Buka kembali koreksi dan periksa nilai terbaru.");
+    if (after.amount === entry.amount && after.note === entry.note && after.voided === entry.voided) throw new Error("Belum ada yang diubah pada transaksi ini");
     if (actor.role === "kasir" && entry.by !== actor.id) throw new Error("Koreksi hanya untuk transaksi Anda sendiri");
     await validateUnitCorrection(entry, after);
     if (await db.corrections.where("status").equals("pending").and((c) => c.entityId === id).count()) throw new Error("Sudah ada koreksi yang menunggu");

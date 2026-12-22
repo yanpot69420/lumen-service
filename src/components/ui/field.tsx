@@ -83,3 +83,28 @@ export function RpInput({
     />
   );
 }
+
+/** Jumlah barang. Kolom boleh kosong sementara diketik: jangan pernah mengisi
+ * angka sendiri, karena "1" yang muncul kembali membuat ketikan 5 menjadi 15. */
+export function QtyInput({
+  value,
+  onChange,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & {
+  value: number | null;
+  onChange: (n: number | null) => void;
+}) {
+  return (
+    <Input
+      inputMode="numeric"
+      autoComplete="off"
+      value={value ?? ""}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        const digits = e.target.value.replace(/\D/g, "").slice(0, 7);
+        onChange(digits ? Number(digits) : null);
+      }}
+      {...props}
+    />
+  );
+}

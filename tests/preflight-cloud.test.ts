@@ -145,8 +145,13 @@ test("upgrade preserves legacy duplicates for reconciliation, then matches the f
     const reviewMigration = await readFile(new URL("../supabase/migrations/202610220001_review_business_integrity.sql", import.meta.url), "utf8");
     await upgraded.exec(reviewMigration);
     await upgraded.exec(reviewMigration);
+    const stockMigration = await readFile(new URL("../supabase/migrations/202612230001_v1_1_stock_integrity.sql", import.meta.url), "utf8");
+    await upgraded.exec(stockMigration);
+    await upgraded.exec(stockMigration);
     const sql = "select pg_get_functiondef('public.apply_changes(uuid,jsonb)'::regprocedure) as definition";
     expect((await upgraded.query(sql)).rows).toEqual((await pg.query(sql)).rows);
+    const corrections = "select pg_get_functiondef('private.validate_purchase_corrections(jsonb,jsonb,public.users)'::regprocedure) as definition";
+    expect((await upgraded.query(corrections)).rows).toEqual((await pg.query(corrections)).rows);
     await expect(upgraded.query("insert into units select * from jsonb_populate_record(null::units,$1::jsonb)", [JSON.stringify({ ...M.units.toRemote(second), revision: 1 })])).rejects.toThrow("units_active_imei_unique");
   } finally { await upgraded.close(); }
 }, 30000);

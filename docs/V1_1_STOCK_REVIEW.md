@@ -1,0 +1,51 @@
+# Review v1.1 — stok, kas, dan sinkronisasi (23 Desember 2026)
+
+Pemicu: laporan user bahwa stok tidak sesuai setelah menambah dan menyesuaikan jumlah. Setiap temuan di tabel direproduksi pada kode lama atau dibaca langsung dari alurnya sebelum diperbaiki. Tidak ada data production yang dibaca atau diubah.
+
+## Penyebab laporan
+
+Kolom **Jumlah masuk** selalu mengisi ulang angka 1 saat dikosongkan. Menghapus 1 lalu mengetik 5 menghasilkan 15. Contoh: stok 10 pcs bermodal Rp100.000, membeli 5 pcs seharga Rp500.000, tercatat menjadi 25 pcs bermodal Rp60.000. Penyesuaian ke 15 pcs membetulkan jumlah tetapi bukan modal: nilai stok Rp900.000, padahal dibayar Rp1.500.000. Koreksi Pembelian kemudian ditolak karena stok sudah berubah.
+
+## Perbaikan
+
+| Area | Sebelum | Sesudah |
+| --- | --- | --- |
+| Input jumlah (restok, jual cepat, part servis) | Angka 1 muncul kembali; 5 menjadi 15 | Kolom boleh kosong, tombol simpan terkunci sampai terisi |
+| Form restok | Isian restok sebelumnya muncul lagi untuk barang yang sama | Selalu kosong; menampilkan stok akhir, harga per pcs, dan modal rata-rata baru |
+| Form penyesuaian | Kolom terhapus dianggap 0 dan dapat disimpan | Kosong berbeda dari 0; tersedia tautan ke Koreksi Pembelian |
+| Koreksi pembelian | Terkunci setelah harga jual/nama diubah, walau barang belum bergerak | Terkunci hanya bila barang sudah dijual, dipakai, atau direstok lagi; penyesuaian diberi petunjuk cara mengembalikannya |
+| Barang ganda | Tambah Item dengan nama sama membuat dua stok | Ditolak dan diarahkan ke Restok (nama, merek, dan kategori sama) |
+| Servis batal | Sparepart di nota tetap hilang dari stok tanpa pemberitahuan | Wajib memilih: kembali ke stok atau tetap terpakai |
+| Part dilepas dari nota | Kembali dengan modal stok saat ini, nilai persediaan berubah | Kembali dengan modal saat dikeluarkan |
+| Konflik dua perangkat | Satu penolakan menghentikan semua pengiriman dari perangkat itu | Transaksi lain tetap terkirim; jual/pakai/restok dihitung ulang otomatis |
+| Transaksi ditolak | Tidak ada cara menyelesaikannya di aplikasi | Pusat Sinkronisasi: pastikan hitungan stok, atau batalkan dengan alasan (Owner/Head Ops, tercatat di audit) |
+| Tutup kas | Macet bila barang yang sama direstok dua kali sebelum tersinkron | Diterima |
+| Ganti akun Kasir ke Owner/HO | Modal samaran Rp0 ikut terkirim, transaksi ditolak | Modal asli dimuat saat login; sisa kasus dihitung ulang |
+| Koreksi kas | Mengoreksi transaksi batal dapat mengaktifkannya kembali; koreksi tanpa perubahan diterima | Status batal dipertahankan; koreksi kosong ditolak |
+| WhatsApp nota | "Estimasi biaya Rp0" saat biaya belum ditentukan | "menunggu hasil pengecekan" |
+| Laporan | Kas "Lainnya" di luar laba tidak terlihat | Ditampilkan sebagai baris terpisah; rumus laba tidak berubah |
+
+## Cara membetulkan data yang terlanjur salah
+
+Berlaku bila barang belum dijual, dipakai, atau direstok lagi, dan kas hari pembelian belum ditutup.
+
+1. Stok → barang → **Penyesuaian**, kembalikan ke jumlah tepat setelah restok yang salah.
+2. **Riwayat / Koreksi Pembelian** → pilih restok itu → isi jumlah dan total biaya yang benar.
+
+Jika barang sudah bergerak atau kas sudah ditutup, jumlah dapat dibetulkan lewat Penyesuaian, tetapi modalnya memerlukan rekonsiliasi terpisah.
+
+## Belum diubah — memerlukan keputusan pemilik
+
+- **Stok lama saat mulai memakai aplikasi.** Tambah Item dengan modal selalu membuat kas keluar, termasuk barang yang dibeli sebelum aplikasi dipakai.
+- **Sparepart pada klaim garansi.** Form menyebut biaya Rp0, tetapi part yang ditambahkan ditagihkan ke pelanggan sebesar harga jual.
+- **Kehilangan stok.** Penyesuaian turun (rusak/hilang) tidak mengurangi laba.
+- **Kas "Lainnya".** Tidak memengaruhi laba.
+- **Sinkronisasi penuh.** Setiap siklus masih mengambil seluruh tabel. v1.1 menghindari penulisan ulang data yang sama, tetapi pengambilan bertahap memerlukan perubahan server tersendiri.
+
+## Pengujian
+
+- Mesin sinkronisasi asli dijalankan terhadap SQL asli (PGlite) dengan perangkat kedua yang menulis lewat RPC yang sama: `tests/fixtures/stock-sync-scenario.ts`.
+- Aturan lokal: `tests/v11-stock-integrity.test.ts`. Upgrade migrasi dibandingkan dengan instalasi baru di `tests/preflight-cloud.test.ts`.
+- 24 pemeriksaan melalui browser Chromium pada mode lokal dan cloud tiruan (dua perangkat, putus dan sambung internet).
+
+Belum diuji: Supabase production, HP Android/iPhone fisik, kamera, dan printer thermal.

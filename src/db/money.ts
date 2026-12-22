@@ -58,6 +58,8 @@ export interface MonthlyReport {
   aksesorisMargin: number;
   operasional: number;
   prive: number;
+  lainnyaIn: number;
+  lainnyaOut: number;
   laba: number;
   garansiCount: number;
   piutangTotal: number; // outstanding saat ini (bukan per bulan)
@@ -113,6 +115,11 @@ export function computeMonthlyReport(
     .filter((e) => e.type === "out" && e.category === "prive")
     .reduce((s, e) => s + e.amount, 0);
 
+  // Kategori "Lainnya" tidak ikut laba; laporkan agar tidak luput dari review.
+  const lainnya = (type: CashEntry["type"]) => valid
+    .filter((e) => e.type === type && e.category === "lainnya")
+    .reduce((s, e) => s + e.amount, 0);
+
   const partModal = tickets
     .filter((t) => {
       // Parts still attached to a cancelled ticket were consumed too. A
@@ -153,6 +160,8 @@ export function computeMonthlyReport(
     aksesorisMargin,
     operasional,
     prive,
+    lainnyaIn: lainnya("in"),
+    lainnyaOut: lainnya("out"),
     laba,
     garansiCount,
     piutangTotal,

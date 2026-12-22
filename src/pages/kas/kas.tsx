@@ -384,7 +384,8 @@ function KoreksiSheet({
     setAmount(entry.amount);
     setNote(entry.note);
     setReason("");
-    setVoidIt(false);
+    // Mengoreksi transaksi batal tidak boleh diam-diam mengaktifkannya kembali.
+    setVoidIt(entry.voided === 1);
   }
 
   if (!entry) return null;
@@ -405,7 +406,7 @@ function KoreksiSheet({
             onChange={(e) => setVoidIt(e.target.checked)}
             className="size-4 rounded"
           />
-          Batalkan transaksi ini (void)
+          {entry.voided === 1 ? "Transaksi ini dibatalkan (hilangkan centang untuk mengaktifkan kembali)" : "Batalkan transaksi ini (void)"}
         </label> : <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">{entry.category === "jual_unit" ? "Untuk membatalkan penjualan HP, gunakan Retur Unit pada detail unit." : entry.category === "beli_unit" ? "Pembatalan pembelian HP memerlukan rekonsiliasi bersama stok unit. Form ini hanya mengoreksi nominal atau keterangan." : "Jurnal retur dipertahankan karena barang sudah kembali ke stok. Nominal atau keterangan dapat dikoreksi."}</p>}
         {canVoid && entry.category === "jual_aksesoris" && voidIt && <p className="rounded-xl bg-accent-50 p-3 text-xs leading-relaxed text-accent-900">Pembatalan akan mengembalikan jumlah dan modal barang ke stok bersama koreksi kas. Penjualan yang sudah dibatalkan tidak dapat diaktifkan ulang; buat penjualan baru bila diperlukan.</p>}
         {!voidIt && (
@@ -428,7 +429,7 @@ function KoreksiSheet({
         <Button
           size="lg"
           className="w-full"
-          disabled={!reason.trim() || busy}
+          disabled={!reason.trim() || busy || (voidIt ? entry.voided === 1 : entry.voided === 0 && amount === entry.amount && note.trim() === entry.note.trim())}
           onClick={async () => {
             setBusy(true);
             try {
