@@ -69,6 +69,8 @@ Koreksi pembelian langsung oleh Owner/HO memerlukan migrasi `202610210002_purcha
 
 Rilis hasil review 22 Oktober memerlukan migrasi `202610220001_review_business_integrity.sql` **sebelum frontend yang menyertainya**. Uji keduanya pada staging terlebih dahulu. Migrasi memvalidasi koreksi modal unit, pemulihan stok/modal saat penjualan part dibatalkan, dan larangan mengubah kas yang sudah ditutup. Klien lama yang mengirim koreksi nominal pembelian unit tanpa perubahan modal unit akan ditolak; perbarui semua perangkat. Migrasi tidak menulis ulang transaksi historis atau memperbaiki selisih lama secara otomatis. Lihat [REVIEW_FIXES_20261022.md](REVIEW_FIXES_20261022.md).
 
+Langkah rilis v1.1 secara berurutan ada di [RILIS_V1_1.md](RILIS_V1_1.md).
+
 Fitur sparepart "Beli khusus" memerlukan migrasi `202612230002_v1_1_special_parts.sql`, dijalankan setelah `202612230001` dan **sebelum frontend yang menyertainya**. Migrasi hanya mengganti definisi fungsi, tidak mengubah data, dan aman dijalankan ulang. Tanpa migrasi ini, pembelian khusus ditolak server.
 
 Rilis v1.1 memerlukan migrasi `202612230001_v1_1_stock_integrity.sql` **sebelum frontend yang menyertainya**. Migrasi hanya mengganti dua fungsi server dan tidak mengubah data. Frontend lama tetap diterima server baru; frontend baru di server lama dapat ditolak saat melepas sparepart dari nota atau mengoreksi pembelian. Lihat [V1_1_STOCK_REVIEW.md](V1_1_STOCK_REVIEW.md).
