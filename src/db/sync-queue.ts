@@ -88,7 +88,7 @@ export function planSyncQueue(entries: OutboxEntry[], actorId: string, names: Ma
   for (const [id, batch] of batches) {
     const owner = batchActor(batch);
     const { keys, dependencies } = resources(batch);
-    const reason = !owner || !batch[0].batchId ? "unknown" : owner !== actorId ? "account" : rejected.has(id) ? "rejected" : [...dependencies].some((key) => withheld.has(key)) ? "dependency" : undefined;
+    const reason = !owner || !batch[0].batchId ? "unknown" : rejected.has(id) ? "rejected" : owner !== actorId ? "account" : [...dependencies].some((key) => withheld.has(key)) ? "dependency" : undefined;
     if (reason) {
       plan.blocked += batch.length;
       const group = plan.blockedAccounts.find((item) => item.userId === owner && item.reason === reason);

@@ -123,6 +123,9 @@ export function NotaPrintPage() {
   let waText = "";
   let waPhoneNum = "";
   const jasaTambahan = ticket ? ticketJasa(ticket) : 0;
+  // Saat penerimaan biaya memang belum ada; "Rp0" terbaca sebagai gratis.
+  const unpriced = !!ticket && !ticket.hargaFinal && ticketTotal(ticket) === 0 && !["diambil", "batal"].includes(ticket.status);
+  const paidOff = ticket?.status === "diambil" && !ticketSisa(ticket);
   if (ticket) {
     waPhoneNum = ticket.phone;
     waText = [
@@ -136,9 +139,9 @@ export function NotaPrintPage() {
       ...ticket.partsUsed.map(
         (p) => `${p.qty}× ${p.nama}: ${rp(p.harga * p.qty)}`,
       ),
-      `Total: ${rp(ticketTotal(ticket))}`,
+      unpriced ? "Biaya: menunggu hasil pengecekan" : `Total: ${rp(ticketTotal(ticket))}`,
       ticket.dp > 0 ? `DP: ${rp(ticket.dp)}` : "",
-      ticket.status === "diambil" && !ticketSisa(ticket) ? "LUNAS" : `Sisa: ${rp(ticketSisa(ticket))}`,
+      unpriced || ticket.status === "batal" ? "" : paidOff ? "LUNAS" : `Sisa: ${rp(ticketSisa(ticket))}`,
       store.footer,
     ]
       .filter(Boolean)
@@ -206,14 +209,15 @@ export function NotaPrintPage() {
               </div>
             ))}
             <Line />
-            <NotaRow l="TOTAL" r={rp(ticketTotal(ticket))} bold />
+            {unpriced ? <p className="font-bold">Biaya: menunggu hasil pengecekan</p> : <NotaRow l="TOTAL" r={rp(ticketTotal(ticket))} bold />}
             {ticket.dp > 0 && <NotaRow l="DP" r={`-${rp(ticket.dp)}`} />}
-            {ticket.status !== "diambil" && (
+            {!unpriced && ticket.status !== "diambil" && ticket.status !== "batal" && (
               <NotaRow l="SISA" r={rp(ticketSisa(ticket))} bold />
             )}
             {(ticket.piutang ?? 0) > 0 && (
               <NotaRow l="PIUTANG" r={rp(ticket.piutang!)} bold />
             )}
+            {paidOff && <NotaRow l="Pembayaran" r="LUNAS" bold />}
             <Line />
             <NotaRow l="Status" r={TICKET_STATUS_LABEL[ticket.status]} />
           </>

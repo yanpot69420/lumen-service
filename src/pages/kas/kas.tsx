@@ -9,14 +9,14 @@ import { Field, Input, RpInput, Select, Textarea } from "@/components/ui/field";
 import { EmptyState, Row } from "@/components/ui/misc";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
-import { CASH_CATEGORY_LABEL, closeCash, expectedCashToday, methodOf, recordManualCash, requestCorrection, sumCash } from "@/db/cash";
+import { CASH_CATEGORY_LABEL, closeCash, expectedCash, expectedCashToday, methodOf, openPreviousDay, recordManualCash, requestCorrection, sumCash } from "@/db/cash";
 import { db } from "@/db/db";
 import type { CashCategory, CashEntry, CashMethod } from "@/db/types";
 import { cn } from "@/lib/cn";
 import { dayKey, fmtDate, fmtTime, rp } from "@/lib/format";
 import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowDownLeft, ArrowUpRight, Lock, Pencil, Plus, Wallet } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const MANUAL_IN: CashCategory[] = ["modal_masuk", "lainnya"];
 const MANUAL_OUT: CashCategory[] = ["operasional", "prive", "lainnya"];
@@ -198,7 +198,6 @@ export function KasPage() {
       <TutupKasSheet
         open={closeOpen}
         onClose={() => setCloseOpen(false)}
-        expected={expected ?? 0}
       />
       <KoreksiSheet entry={korEntry} onClose={() => setKorEntry(null)} />
       {purchaseEntry && <PurchaseCorrection entry={purchaseEntry} onClose={() => setPurchaseEntry(null)} />}
@@ -291,32 +290,51 @@ function AddCashSheet({ open, onClose }: { open: boolean; onClose: () => void; }
 function TutupKasSheet({
   open,
   onClose,
-  expected,
 }: {
   open: boolean;
   onClose: () => void;
-  expected: number;
 }) {
   const user = useUser();
   const toast = useToast();
+  const today = dayKey();
   const [counted, setCounted] = useState(0);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [chosen, setChosen] = useState<string>();
+  const info = useLiveQuery(async () => {
+    const previous = await openPreviousDay();
+    const todayCount = await db.cash.where("dayKey").equals(today).count();
+    // Toko yang tutup lewat tengah malam hampir selalu menutup kas kemarin.
+    const target = chosen ?? (previous && todayCount === 0 ? previous : today);
+    const pending = (await db.corrections.where("status").equals("pending").toArray()).map((row) => row.entityId);
+    const waiting = (await db.cash.bulkGet(pending)).filter((row) => row?.dayKey === target).length;
+    return { previous, target, waiting, expected: await expectedCash(target === today ? undefined : target) };
+  }, [today, chosen]);
+  useEffect(() => { if (open) { setCounted(0); setNote(""); setConfirming(false); setChosen(undefined); } }, [open]);
+  const target = info?.target ?? today;
+  const expected = info?.expected ?? 0;
   const selisih = counted - expected;
+  const targetLabel = target === today ? "hari ini" : fmtDate(Date.parse(`${target}T12:00:00+08:00`));
 
   return (
-    <Sheet open={open} onClose={onClose} title="Tutup Kas Hari Ini" busy={busy}>
+    <Sheet open={open} onClose={onClose} title={target === today ? "Tutup Kas Hari Ini" : `Tutup Kas ${targetLabel}`} busy={busy}>
       <div className="space-y-4">
+        {info?.previous && <fieldset className="space-y-2 rounded-xl bg-accent-50 p-4 text-sm">
+          <legend className="sr-only">Tanggal kas yang ditutup</legend>
+          <p className="font-semibold">Kas {fmtDate(Date.parse(`${info.previous}T12:00:00+08:00`))} belum ditutup. Tutup kas untuk:</p>
+          {[info.previous, today].map((key) => <label key={key} className="flex items-center gap-2"><input type="radio" name="close-day" checked={target === key} onChange={() => { setChosen(key); setConfirming(false); }} />{key === today ? "Hari ini (transaksi hari ini terkunci)" : fmtDate(Date.parse(`${key}T12:00:00+08:00`))}</label>)}
+        </fieldset>}
         <div className="rounded-xl bg-slate-50 p-4 text-sm">
           <Row label="Tunai seharusnya (sistem)" strong>
             {rp(expected)}
           </Row>
           <p className="mt-1 text-xs text-slate-400">
-            Hanya pembayaran tunai — QRIS/transfer tidak masuk laci.
+            Hanya pembayaran tunai — QRIS/transfer tidak masuk laci.{target !== today && " Uang tunai yang diterima hari ini jangan ikut dihitung."}
           </p>
         </div>
         <Field label="Uang fisik di laci (hasil hitung)" required>
-          <RpInput value={counted} onChange={setCounted} />
+          <RpInput value={counted} onChange={(value) => { setCounted(value); setConfirming(false); }} />
         </Field>
         <div
           className={cn(
@@ -335,25 +353,29 @@ function TutupKasSheet({
             <Textarea value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
         )}
+        {!!info?.waiting && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{info.waiting} koreksi kas {targetLabel} masih menunggu Owner. Setelah kas ditutup, koreksi itu hanya dapat ditolak.</p>}
+        {confirming && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{target === today ? "Setelah ini penjualan, servis berbayar, restok, dan kas manual tidak dapat dicatat sampai besok." : `Transaksi ${targetLabel} terkunci. Transaksi hari ini tetap dapat dicatat.`} Penutupan kas tidak dapat dibatalkan.</p>}
         <Button
           size="lg"
+          variant={confirming ? "destructive" : undefined}
           className="w-full"
-          disabled={busy || (selisih !== 0 && !note.trim())}
+          disabled={!info || busy || (selisih !== 0 && !note.trim())}
           onClick={async () => {
+            if (!confirming) { setConfirming(true); return; }
             setBusy(true);
             try {
-              await closeCash(user, counted, note.trim(), expected);
-              toast("Kas hari ini ditutup");
+              await closeCash(user, counted, note.trim(), expected, target);
+              toast(`Kas ${targetLabel} ditutup`);
               onClose();
             } finally {
               setBusy(false);
             }
           }}
         >
-          Tutup Kas
+          {confirming ? `Ya, tutup kas ${targetLabel}` : "Tutup Kas"}
         </Button>
         <p className="text-xs text-slate-400">
-          Setelah ditutup, transaksi hari ini terkunci. Periksa koreksi yang tertunda sebelum menutup kas; rekonsiliasi berikutnya dicatat pada periode yang masih terbuka.
+          Setelah ditutup, transaksi tanggal itu terkunci. Periksa koreksi yang tertunda sebelum menutup kas; rekonsiliasi berikutnya dicatat pada periode yang masih terbuka.
         </p>
       </div>
     </Sheet>

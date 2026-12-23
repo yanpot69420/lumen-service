@@ -21,6 +21,8 @@ interface QueuedTransaction { id: string; name: string; at: number; title: strin
 function explain(message: string) {
   if (/^Konflik pada parts/.test(message)) return "Stok atau data barang ini sudah diubah dari perangkat lain.";
   if (/^Konflik pada/.test(message)) return "Data ini sudah diubah dari perangkat lain.";
+  if (/^Harga part berbeda/.test(message)) return "Harga jual sparepart ini sudah diubah. Batalkan transaksi ini, lalu tambahkan lagi sparepart dengan harga terbaru.";
+  if (/^Kas tanggal ini sudah ditutup/.test(message)) return "Kas tanggal transaksi ini sudah ditutup sebelum transaksinya terkirim. Batalkan, lalu catat ulang pada hari kas yang masih terbuka.";
   return message;
 }
 

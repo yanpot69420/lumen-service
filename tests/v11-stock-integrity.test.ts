@@ -1,12 +1,13 @@
 import { beforeEach, expect, test } from "bun:test";
 import { db } from "@/db/db";
-import { recordManualCash, requestCorrection } from "@/db/cash";
+import { closeCash, decideCorrection, expectedCash, expectedCashToday, openPreviousDay, recordManualCash, requestCorrection } from "@/db/cash";
 import { computeMonthlyReport } from "@/db/money";
 import { adjustPart, restockPart, savePart, sellPart } from "@/db/parts";
 import { correctPurchase, purchaseContext } from "@/db/purchases";
-import { changeStatus, createTicket, removePart, usePart } from "@/db/tickets";
+import { changeStatus, createTicket, removePart, updateTicketInfo, usePart } from "@/db/tickets";
 import { undoServiceChange, withServiceUndo } from "@/db/undo";
-import { monthKey } from "@/lib/format";
+import { buyUnit, returUnit, sellUnit } from "@/db/units";
+import { dayKey, monthKey } from "@/lib/format";
 import type { Part, Ticket, User } from "@/db/types";
 
 const owner: User = { id: "v11-owner", name: "Owner", username: "owner", role: "owner", active: 1, pinHash: "", salt: "", createdAt: 1 };
@@ -84,6 +85,63 @@ test("an unchanged cash correction is refused and 'Lainnya' stays visible outsid
   await expect(requestCorrection(owner, entry.id, { amount: 75_000, note: "Beli galon", voided: 0 }, "x", entry)).rejects.toThrow("Belum ada yang diubah");
   expect(computeMonthlyReport(await db.cash.toArray(), [], monthKey())).toMatchObject({ lainnyaOut: 75_000, lainnyaIn: 0, laba: 0 });
 });
+
+test("closing after midnight closes yesterday and leaves the new day open", async () => {
+  await recordManualCash(owner, { type: "in", category: "modal_masuk", amount: 500_000, note: "Kemarin" });
+  const entry = (await db.cash.toArray())[0]; const at = Date.now() - 86_400_000; const yesterday = dayKey(new Date(at));
+  await db.cash.update(entry.id, { at, dayKey: yesterday });
+  await recordManualCash(owner, { type: "out", category: "operasional", amount: 20_000, note: "Lewat tengah malam" });
+  expect(await openPreviousDay()).toBe(yesterday);
+  expect([await expectedCash(yesterday), await expectedCashToday()]).toEqual([500_000, 480_000]);
+  // Bun waits synchronously inside `expect().rejects`, which starves the cursor
+  // that this check opens in fake-indexeddb; collect the error first.
+  const refused = await closeCash(owner, 1, "x", 500_000, "2020-01-01").then(() => "", (error: Error) => error.message);
+  expect(refused).toContain("tidak dapat ditutup");
+  await closeCash(owner, 499_000, "Kurang seribu", 500_000, yesterday);
+  expect((await db.cash.get(entry.id))?.locked).toBe(1);
+  expect([await openPreviousDay(), await expectedCashToday()]).toEqual([undefined, 479_000]);
+  await recordManualCash(owner, { type: "in", category: "lainnya", amount: 1_000, note: "Hari ini tetap terbuka" });
+  await closeCash(owner, 480_000, "", 480_000);
+  await expect(recordManualCash(owner, { type: "in", category: "lainnya", amount: 1, note: "x" })).rejects.toThrow("sudah ditutup");
+});
+
+test("refund corrections cannot exceed what the customer paid", async () => {
+  const deposit = await createTicket(owner, { customerName: "Sari", phone: "", brand: "Vivo", model: "Y12", keluhan: "Mati", kelengkapan: [], estimasi: 0, dp: 100_000 }, [new Blob(["x"])]);
+  await changeStatus(owner, deposit, "batal", { note: "Batal", refundDp: true });
+  const dp = (await db.cash.where("refId").equals(deposit.id).and((row) => row.type === "in").first())!;
+  await expect(requestCorrection(owner, dp.id, { amount: 50_000, note: dp.note, voided: 0 }, "Salah", dp)).rejects.toThrow("refund lebih besar");
+  const phone = await buyUnit(owner, { brand: "Vivo", model: "Y12", varian: "", imei: "490154203237518", kondisi: "", hargaBeli: 500_000, hargaJual: 0, sellerName: "A", sellerPhone: "", garansiHari: 0 }, [new Blob(["x"])], new Blob(["x"]));
+  await sellUnit(owner, phone, { soldPrice: 800_000, buyerName: "", buyerPhone: "", garansiHari: 0, method: "tunai" });
+  await returUnit(owner, (await db.units.get(phone.id))!, { refund: 700_000, method: "tunai", alasan: "Rusak" });
+  const refund = (await db.cash.filter((row) => row.category === "retur_unit").first())!;
+  await expect(requestCorrection(owner, refund.id, { amount: 900_000, note: refund.note, voided: 0 }, "Salah", refund)).rejects.toThrow("melebihi harga jual");
+  await requestCorrection(owner, refund.id, { amount: 800_000, note: refund.note, voided: 0 }, "Penuh", refund);
+});
+
+test("an outdated correction request can still be turned down", async () => {
+  const ops: User = { ...owner, id: "v11-ops", name: "Ops", username: "ops", role: "headops" }; await db.users.add(ops);
+  await recordManualCash(ops, { type: "out", category: "operasional", amount: 10_000, note: "Listrik" });
+  const entry = (await db.cash.toArray())[0];
+  await requestCorrection(ops, entry.id, { amount: 12_000, note: "Listrik", voided: 0 }, "Kurang", entry);
+  await db.cash.update(entry.id, { amount: 11_000 });
+  const request = (await db.corrections.toArray())[0];
+  await expect(decideCorrection(owner, request.id, true)).rejects.toThrow("sudah berubah");
+  await decideCorrection(owner, request.id, false);
+  expect((await db.corrections.get(request.id))?.status).toBe("rejected");
+  expect((await db.cash.get(entry.id))?.amount).toBe(11_000);
+});
+
+test("technicians cannot change a ticket after the customer collected it", async () => {
+  const technician: User = { ...owner, id: "v11-tech", name: "Teknisi", username: "tech", role: "teknisi" }; await db.users.add(technician);
+  const ticket = await intake(); await changeStatus(owner, ticket, "batal", { note: "Batal" });
+  await expect(updateTicketInfo(technician, await fresh(ticket), { ...ticket, model: "B1" })).rejects.toThrow("sudah ditutup");
+});
+
+test("four devices and roles trading at random always agree on stock, cash, debts and profit", async () => {
+  const child = Bun.spawn([process.execPath, "tests/simulation/run.ts", "7", "7", "3", "10"], { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" });
+  const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+  expect(code).toBe(0); expect(output).toContain("seed 7 OK");
+}, 120_000);
 
 test("the real sync engine and SQL settle stock changes from two devices without blocking other work", async () => {
   const child = Bun.spawn([process.execPath, "tests/fixtures/stock-sync-scenario.ts"], { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" });

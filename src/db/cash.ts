@@ -53,15 +53,27 @@ export async function recordManualCash(user: User, entry: Parameters<typeof addC
     await logAudit(actor, "kas", "kas", id, `${entry.type}: ${entry.amount}. ${entry.note}`);
   });
 }
-export async function closeCash(user: User, counted: number, note: string, displayedExpected: number) {
+const endOfDay = (key: string) => Date.parse(`${key}T23:59:59.999+08:00`);
+
+/** Hari sebelumnya yang masih terbuka. Menutup kas lewat tengah malam tanpa
+ * memilih hari ini akan mengunci seluruh transaksi hari yang baru mulai. */
+export async function openPreviousDay(): Promise<string | undefined> {
+  const last = await db.dayCloses.orderBy("closedAt").last();
+  const days = await db.cash.where("dayKey").below(dayKey()).reverse().keys() as string[];
+  const day = days[0];
+  return day && (!last || (day > last.dayKey && endOfDay(day) > last.closedAt)) ? day : undefined;
+}
+
+export async function closeCash(user: User, counted: number, note: string, displayedExpected: number, day = dayKey()) {
   return operation(user, "close", async (actor) => {
-    amount(counted); const key = dayKey();
+    amount(counted); const key = day; const past = key !== dayKey();
     if (await db.dayCloses.get(key)) throw new Error("Kas sudah ditutup");
-    const expected = await expectedCashToday();
+    if (past && key !== await openPreviousDay()) throw new Error("Kas tanggal ini tidak dapat ditutup lagi");
+    const expected = await expectedCash(past ? key : undefined);
     if (expected !== displayedExpected) throw new Error("Saldo kas sudah berubah. Periksa jumlah terbaru sebelum menutup kas.");
     if (counted !== expected && !note.trim()) throw new Error("Penjelasan selisih wajib diisi");
     await db.cash.where("dayKey").equals(key).modify({ locked: 1 });
-    await db.dayCloses.add({ dayKey: key, expected, counted, selisih: counted - expected, note, closedBy: actor.id, closedByName: actor.name, closedAt: Date.now() });
+    await db.dayCloses.add({ dayKey: key, expected, counted, selisih: counted - expected, note, closedBy: actor.id, closedByName: actor.name, closedAt: past ? endOfDay(key) : Date.now() });
     await logAudit(actor, "tutup-kas", "kas", key, `Sistem ${expected}, fisik ${counted}, selisih ${counted - expected}`);
   });
 }
@@ -70,6 +82,10 @@ async function validateUnitCorrection(entry: CashEntry, after: { amount: number;
   if (entry.category === "restok_part" && (entry.meta?.purchase || entry.meta?.purchaseRefundFor)) throw new Error("Gunakan Koreksi Pembelian agar stok, modal, dan kas diperbarui bersama");
   if (entry.category === "jual_unit" && after.voided) throw new Error("Pembatalan penjualan unit harus melalui Retur Unit");
   if (entry.category === "retur_unit" && after.voided) throw new Error("Jurnal retur unit tidak dapat dibatalkan karena unit sudah kembali ke stok. Koreksi nominal refund bila diperlukan.");
+  if (entry.category === "retur_unit" && after.amount > entry.amount) {
+    const sale = (await db.cash.where("refId").equals(entry.refId!).and((row) => row.category === "jual_unit" && row.at <= entry.at).sortBy("at")).at(-1);
+    if (sale && after.amount > sale.amount) throw new Error("Refund tidak boleh melebihi harga jual unit");
+  }
   if (entry.category === "beli_unit") {
     if (after.voided || entry.voided) throw new Error("Pembelian unit tidak dapat dibatalkan melalui kas. Rekonsiliasi unit dan pembayaran diperlukan.");
     if (after.amount !== entry.amount) {
@@ -102,6 +118,7 @@ async function applyCorrection(entry: CashEntry, after: { amount: number; note: 
     if (ticket) {
       const entries = await db.cash.where("refId").equals(ticket.id).and((c) => c.category === "servis" && !c.voided).toArray();
       const net = entries.reduce((s, c) => s + (c.type === "in" ? c.amount : -c.amount), 0);
+      if (net < 0) throw new Error("Koreksi ini membuat refund lebih besar dari uang yang diterima pada nota. Koreksi refund-nya terlebih dahulu.");
       const dp = entries.filter((c) => c.type === "in" && (c.meta?.paymentKind ? c.meta.paymentKind === "dp" : c.note.startsWith("DP servis "))).reduce((s, c) => s + c.amount, 0);
       await db.tickets.update(ticket.id, { dp, ...(ticket.status === "diambil" ? { piutang: Math.max(0, ticketTotal(ticket) - net) } : {}), updatedAt: Date.now() });
     }
@@ -132,10 +149,10 @@ export async function decideCorrection(user: User, id: string, approved: boolean
     const correction = await db.corrections.get(id);
     if (!correction || correction.status !== "pending") throw new Error("Koreksi sudah diputuskan");
     const entry = await db.cash.get(correction.entityId);
-    if (!entry || entry.amount !== correction.before.amount || entry.note !== correction.before.note || entry.voided !== correction.before.voided) throw new Error("Transaksi sumber sudah berubah");
-    if (approved) await applyCorrection(entry, correction.after);
+    if (approved && (!entry || entry.amount !== correction.before.amount || entry.note !== correction.before.note || entry.voided !== correction.before.voided)) throw new Error("Transaksi sumber sudah berubah. Tolak pengajuan ini, lalu ajukan koreksi baru.");
+    if (approved) await applyCorrection(entry!, correction.after);
     await db.corrections.update(id, { status: approved ? "approved" : "rejected", decidedBy: actor.id, decidedByName: actor.name, decidedAt: Date.now() });
-    await logAudit(actor, "koreksi", "kas", entry.id, `${approved ? "Setujui" : "Tolak"}: ${correction.reason}`);
+    await logAudit(actor, "koreksi", "kas", correction.entityId, `${approved ? "Setujui" : "Tolak"}: ${correction.reason}`);
   });
 }
 
@@ -143,14 +160,17 @@ export async function decideCorrection(user: User, id: string, approved: boolean
  * Uang TUNAI yang seharusnya ada di laci = hitungan fisik tutup kas terakhir
  * + net entri tunai setelahnya. QRIS/transfer tidak pernah menyentuh laci.
  */
-export async function expectedCashToday(): Promise<number> {
+export const expectedCashToday = () => expectedCash();
+/** Dengan `day`, saldo dihitung sampai akhir tanggal itu saja. */
+export async function expectedCash(day?: string): Promise<number> {
+  const until = day ? endOfDay(day) : Infinity;
   const lastClose = await db.dayCloses.orderBy("closedAt").last();
   const since = lastClose
     ? await db.cash.where("at").above(lastClose.closedAt).toArray()
     : await db.cash.toArray();
   let net = 0;
   for (const e of since) {
-    if (e.voided || methodOf(e) !== "tunai") continue;
+    if (e.voided || e.at > until || methodOf(e) !== "tunai") continue;
     net += e.type === "in" ? e.amount : -e.amount;
   }
   return (lastClose?.counted ?? 0) + net;

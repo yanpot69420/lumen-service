@@ -226,7 +226,7 @@ export function ServisDetailPage() {
                   </Tag>
                 )}
                 <TicketStatusTag status={ticket.status} />
-                <button
+                {(can(user.role, "sell") || !["diambil", "batal"].includes(ticket.status)) && <button
                   disabled={busy}
                   onClick={() => {
                     setEditF({
@@ -243,7 +243,7 @@ export function ServisDetailPage() {
                   aria-label="Edit data nota"
                 >
                   <Pencil className="size-4" />
-                </button>
+                </button>}
               </div>
             </div>
             <p className="mb-2 mt-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 lg:mt-5">Keluhan perangkat</p>

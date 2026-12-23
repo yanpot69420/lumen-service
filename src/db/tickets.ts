@@ -404,6 +404,7 @@ export async function updateTicketInfo(
     if (!fresh) throw new Error("Nota tidak ditemukan");
     if (infoSnapshot(fresh) !== infoSnapshot(ticket)) throw new Error("Data nota sudah berubah. Periksa nota terbaru sebelum menyimpan ulang.");
     ticket = fresh;
+    if (["diambil", "batal"].includes(ticket.status) && !can(user.role, "sell")) throw new Error("Nota yang sudah ditutup hanya dapat diubah Kasir/Owner/Head Ops");
     if (!patch.customerName.trim() || !patch.brand.trim() || !patch.keluhan.trim()) throw new Error("Data nota belum lengkap");
     const changes: string[] = [];
     if (patch.customerName !== ticket.customerName)

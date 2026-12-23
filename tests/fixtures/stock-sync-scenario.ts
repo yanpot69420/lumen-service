@@ -57,7 +57,7 @@ const { db } = await import("@/db/db");
 const { adjustPart, restockPart, savePart, sellPart } = await import("@/db/parts");
 const { correctPurchase, purchaseContext } = await import("@/db/purchases");
 const { closeCash, expectedCashToday } = await import("@/db/cash");
-const { changeStatus, createTicket, removePart, usePart } = await import("@/db/tickets");
+const { changeStatus, createTicket, payPiutang, removePart, usePart } = await import("@/db/tickets");
 const { confirmRejectedCount, discardRejected, getSyncStatus, pullCore, startSync, stopSync, syncNow } = await import("@/db/sync");
 await db.open();
 const item = (nama: string, stok = 10): Omit<Part, "id"> => ({ nama, brand: "Samsung", kategori: "sparepart", stok, hargaModal: 100_000, hargaJual: 200_000, minStok: 1 });
@@ -78,6 +78,12 @@ async function otherDeviceSells(id: string, qty: number) {
     { table: "parts", key: id, expected_version: row.revision, row: { ...row, stok: Number(row.stok) - qty } },
     { table: "cash_entries", key: sale, expected_version: 0, row: { id: sale, at: at.toISOString(), day_key: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(at), type: "in", category: "jual_aksesoris", method: "qris", amount: 200_000 * qty, note: "Jual", ref_type: "part", ref_id: id, meta: { qty, modal: 0 }, by_user: owner.id, by_name: "owner", locked: false, voided: false } },
   ] });
+  assert.equal(result.error, null, result.error?.message);
+}
+
+async function otherDeviceEdits(ticketId: string) {
+  const row = (await pg.query<{ t: Record<string, unknown> }>("select to_jsonb(t) t from tickets t where id=$1", [ticketId])).rows[0].t;
+  const result = await rpc(owner.id, "apply_changes", { p_batch_id: crypto.randomUUID(), p_changes: [{ table: "tickets", key: ticketId, expected_version: row.revision, row: { ...row, model: "A99" } }] });
   assert.equal(result.error, null, result.error?.message);
 }
 
@@ -196,6 +202,56 @@ await pullCore(ops.id);
 assert.equal((await local(ic)).hargaModal, (await server(ic)).harga_modal, "modal asli dimuat sebelum HO bekerja");
 startSync(ops.id);
 await clean("akun HO kembali");
+
+// 9b. Nota bersparepart dengan piutang: Kasir melihat modal samaran 0, namun
+// tetap harus dapat menerima pelunasannya. Kas hari ini sudah ditutup (8), jadi
+// transaksi dibuat pada hari berikutnya.
+const today = Date.now; Date.now = () => today() + 86_400_000;
+const RealDate = Date;
+globalThis.Date = class extends RealDate { constructor(...args: unknown[]) { if (args.length) super(...(args as [number])); else super(RealDate.now()); } } as DateConstructor;
+const debt = await createTicket(ops, { ...input, customerName: "Sari", phone: "081200000001" }, [new Blob(["x"])]);
+await usePart(ops, debt, ic, 1);
+for (const next of ["dicek", "konfirmasi", "dikerjakan", "selesai"] as const) await changeStatus(ops, await fresh(debt), next, next === "konfirmasi" ? { biayaJasa: 50_000 } : {});
+await changeStatus(ops, await fresh(debt), "diambil", { bayar: 100_000 });
+await clean("nota berpiutang");
+stopSync(); account = cashier.id; startSync(cashier.id);
+await syncNow();
+assert.equal((await fresh(debt)).partsUsed[0].modal, 0, "modal part disamarkan untuk Kasir");
+await payPiutang(cashier, await fresh(debt), (await fresh(debt)).piutang!, "tunai");
+await clean("Kasir melunasi piutang nota bersparepart");
+assert.equal((await fresh(debt)).piutang, 0);
+
+// 9c. Kasir harus tahu kas ditutup, tanpa mengetahui isi laci.
+stopSync(); account = ops.id; await pullCore(ops.id); startSync(ops.id); await syncNow();
+const drawer = await expectedCashToday();
+await closeCash(ops, Math.max(0, drawer), "Tutup", drawer);
+await clean("tutup kas hari kedua");
+stopSync(); account = cashier.id; startSync(cashier.id); await syncNow();
+assert.deepEqual((await db.dayCloses.toArray()).map((row) => [row.expected, row.counted, row.note]), [[0, 0, ""], [0, 0, ""]]);
+await assert.rejects(sellPart(cashier, { partId: ic, qty: 1, harga: 200_000, method: "tunai" }), /sudah ditutup/);
+assert.equal(await db.outbox.count(), 0);
+
+// 9d. Pelanggan yang sama didaftarkan dari dua perangkat saat offline.
+const elsewhere = crypto.randomUUID();
+const registered = await rpc(owner.id, "apply_changes", { p_batch_id: crypto.randomUUID(), p_changes: [{ table: "customers", key: elsewhere, expected_version: 0, row: { id: elsewhere, name: "Tono", phone: "081200000009", phone_normalized: "6281200000009", notes: "Langganan", is_regular: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), created_by: owner.id } }] });
+assert.equal(registered.error, null, registered.error?.message);
+const twin = await createTicket(cashier, { ...input, customerName: "tono", phone: "0812-0000-0009" }, [new Blob(["x"])]);
+await clean("nota memakai pelanggan yang sudah ada");
+assert.equal((await fresh(twin)).customerId, elsewhere);
+assert.equal((await db.customers.where("phoneNormalized").equals("6281200000009").toArray()).length, 1);
+
+// 9e. Transaksi Kasir yang ditolak diselesaikan Owner di perangkat yang sama.
+await otherDeviceEdits(twin.id);
+await changeStatus(cashier, await fresh(twin), "dicek");
+await syncNow();
+assert.equal(getSyncStatus().rejected.length, 1);
+const refused = getSyncStatus().rejected[0].batchId;
+stopSync(); account = owner.id; await pullCore(owner.id); startSync(owner.id); await syncNow();
+assert.deepEqual(getSyncStatus().rejected.map((row) => row.batchId), [refused], "penolakan akun lain tetap terlihat Owner");
+await discardRejected(owner, refused, "Sudah diubah dari perangkat lain");
+await clean("Owner menyelesaikan antrean Kasir");
+assert.equal((await fresh(twin)).model, "A99");
+stopSync(); account = ops.id; await pullCore(ops.id); startSync(ops.id); await clean("HO kembali");
 
 // 10. Pull tanpa perubahan tidak menulis ulang data.
 let writes = 0;

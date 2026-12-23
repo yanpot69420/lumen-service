@@ -3,7 +3,8 @@ import { logAudit } from "./audit";
 import { averageCost } from "./parts";
 import { businessTables } from "./operations";
 import { dependentBatches } from "./sync-queue";
-import type { AuditEntry, CashEntry, Part, PartUsed, Ticket, User } from "./types";
+import { customerNameKey } from "./customers";
+import type { AuditEntry, CashEntry, Customer, Part, PartUsed, Ticket, User } from "./types";
 
 /** "count" membutuhkan keputusan staf: hasil hitung fisik adalah jumlah mutlak,
  * jadi aplikasi tidak boleh menebak apakah penjualan lain sudah termasuk. */
@@ -93,6 +94,30 @@ async function patchCashMeta(key: string, patch: NonNullable<CashEntry["meta"]>)
     const apply = (value: OutboxEntry["payload"]) => value ? { ...value, meta: { ...(value.meta as object | undefined), ...patch } } : value;
     await db.outbox.update(row.seq!, { before: apply(row.before), payload: apply(row.payload) });
   }
+}
+
+/** Dua perangkat dapat mendaftarkan pelanggan yang sama saat offline. Pakai
+ * profil yang sudah ada di server agar nota dan fotonya tidak ikut ditolak. */
+export async function adoptExistingCustomers(batchId: string, serverCustomers: Customer[]): Promise<boolean> {
+  return db.transaction("rw", [db.outbox, db.customers, db.tickets], async () => {
+    markRemoteWrite();
+    let adopted = false;
+    for (const entry of (await db.outbox.where("batchId").equals(batchId).toArray()).filter((row) => row.table === "customers" && !row.before && row.payload)) {
+      const mine = entry.payload as unknown as Customer;
+      const existing = serverCustomers.find((row) => row.id !== mine.id && row.phoneNormalized === mine.phoneNormalized && customerNameKey(row.name) === customerNameKey(mine.name));
+      const queued = await db.outbox.toArray();
+      // Notes already edited on the duplicate need a person to compare them.
+      if (!existing || queued.some((row) => row.table === "customers" && row.key === mine.id && row.seq !== entry.seq)) return false;
+      const repoint = (row: OutboxEntry["payload"]) => row?.customerId === mine.id ? { ...row, customerId: existing.id } : row;
+      for (const row of queued.filter((row) => row.table === "tickets")) await db.outbox.update(row.seq!, { before: repoint(row.before), payload: repoint(row.payload) });
+      await db.tickets.where("customerId").equals(mine.id).modify({ customerId: existing.id });
+      await db.outbox.delete(entry.seq!);
+      await db.customers.delete(mine.id);
+      await db.customers.put(existing);
+      adopted = true;
+    }
+    return adopted;
+  });
 }
 
 /** Batalkan transaksi yang ditolak server beserta antrean yang bergantung

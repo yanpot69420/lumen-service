@@ -5,9 +5,9 @@ import { isCloud, supabase } from "./supabase";
 import { M } from "./sync-mappers";
 import { repairRoundedPurchaseBatch } from "./sync-purchase-repair";
 import { planSyncQueue, type BlockedSyncAccount, type QueuePlan } from "./sync-queue";
-import { discardQueuedBatch, rebaseStockBatch, type RebaseResult } from "./sync-recovery";
+import { adoptExistingCustomers, discardQueuedBatch, rebaseStockBatch, type RebaseResult } from "./sync-recovery";
 import { canSeeMoney } from "@/auth/roles";
-import type { Part, Photo, Role, User } from "./types";
+import type { Customer, Part, Photo, Role, User } from "./types";
 export type { BlockedSyncAccount } from "./sync-queue";
 
 export type SyncState = "off" | "idle" | "syncing" | "error" | "offline";
@@ -105,7 +105,7 @@ export async function pullCore(userId?: string) {
   const role = userId ? (await db.users.get(userId))?.role : undefined;
   const cached = cacheStore()?.getItem(CACHE_ROLE_KEY) as Role | null | undefined;
   if (role && canSeeMoney(role) && cached && !canSeeMoney(cached)) {
-    for (const name of ["parts", "units", "tickets", "cash"]) await pullOne(name);
+    for (const name of ["parts", "units", "tickets", "cash", "dayCloses"]) await pullOne(name);
     cacheStore()?.setItem(CACHE_ROLE_KEY, role);
   }
 }
@@ -141,6 +141,19 @@ async function fetchServerPart(key: string): Promise<Part | undefined> {
   if (error) throw cloudError(`Gagal memeriksa stok server: ${error.message}`);
   const row = (data as { rows?: Record<string, unknown>[] } | null)?.rows?.find((item) => item.id === key);
   return row ? { ...M.parts.toLocal(row), _version: Number(row.revision ?? 1) } as Part : undefined;
+}
+
+async function adoptDuplicateCustomer(batchId: string, assertCurrent: () => void) {
+  const customers: Customer[] = [];
+  for (let after: string | null = null; ;) {
+    const { data, error } = await supabase!.rpc("sync_page", { p_table: M.customers.remote, p_after: after, p_limit: 200 });
+    assertCurrent();
+    if (error) throw cloudError(`Gagal memeriksa pelanggan server: ${error.message}`);
+    const page = data as { rows: Record<string, unknown>[]; next?: string | null };
+    customers.push(...page.rows.map((row) => ({ ...M.customers.toLocal(row), _version: Number(row.revision ?? 1) }) as Customer));
+    after = page.next ?? null;
+    if (!after) return adoptExistingCustomers(batchId, customers);
+  }
 }
 
 async function rebaseRejected(batchId: string, keys: string[], allowCount: boolean, assertCurrent = () => {}): Promise<RebaseResult> {
@@ -240,6 +253,16 @@ let started = false;
 let sessionGeneration = 0;
 let activeActorId: string | undefined;
 class SyncSessionChanged extends Error {}
+/** Refusals recorded for any account on this device, oldest first. */
+async function storedRefusals(): Promise<RejectedSync[]> {
+  return (await db.outbox.orderBy("seq").toArray()).flatMap((entry) => entry.refusal && entry.batchId ? [{ batchId: entry.batchId, ...entry.refusal }] : []);
+}
+async function recordRefusal(batchId: string, refusal?: OutboxEntry["refusal"]) {
+  await db.transaction("rw", db.outbox, async () => {
+    const rows = await db.outbox.where("batchId").equals(batchId).sortBy("seq");
+    if (rows.length) await db.outbox.where("seq").equals(rows[0].seq!).modify((row) => { if (refusal) row.refusal = refusal; else delete row.refusal; });
+  });
+}
 export async function inspectSyncQueue(actorId: string, rejected: ReadonlySet<string> = new Set()) {
   const [entries, users] = await Promise.all([db.outbox.orderBy("seq").toArray(), db.users.toArray()]);
   return { pending: entries.length, ...planSyncQueue(entries, actorId, new Map(users.map((user) => [user.id, user.name])), undefined, rejected) };
@@ -252,9 +275,10 @@ async function tick() {
   const assertCurrent = () => { if (generation !== sessionGeneration || !actorId || actorId !== activeActorId) throw new SyncSessionChanged(); };
   try {
     if (!actorId) return;
-    const initial = await inspectSyncQueue(actorId, new Set(status.rejected.map((item) => item.batchId)));
+    const known = await storedRefusals();
+    const initial = await inspectSyncQueue(actorId, new Set(known.map((item) => item.batchId)));
     assertCurrent();
-    setStatus({ pending: initial.pending, blocked: initial.blocked, blockedAccounts: initial.blockedAccounts });
+    setStatus({ rejected: known, pending: initial.pending, blocked: initial.blocked, blockedAccounts: initial.blockedAccounts });
     if (!navigator.onLine) { setStatus({ state: "offline" }); return; }
     const { data } = await supabase.auth.getSession();
     assertCurrent();
@@ -264,9 +288,9 @@ async function tick() {
     await queueLegacyPhotos(actorId);
     // One RPC per native transaction: cash, stock, ticket and audit commit together.
     let failure: unknown;
-    const rejected: RejectedSync[] = [];
     const rejectedIds = new Set<string>();
     const rebased = new Set<string>();
+    const merged = new Set<string>();
     try {
       let guard = 0;
       while (guard++ < 100) {
@@ -276,16 +300,23 @@ async function tick() {
           if (!(error instanceof RejectedBatch)) throw error;
           // Never drop it: recompute against the latest stock once, otherwise
           // set this transaction aside and continue with unrelated ones.
+          if (/customers_identity_unique/.test(error.message) && !merged.has(error.batchId)) {
+            merged.add(error.batchId);
+            if (await adoptDuplicateCustomer(error.batchId, assertCurrent)) continue;
+          }
           const result = rebased.has(error.batchId) ? "impossible" : await rebaseRejected(error.batchId, error.partKeys, false, assertCurrent);
           rebased.add(error.batchId);
           if (result === "done") continue;
           rejectedIds.add(error.batchId);
-          rejected.push({ batchId: error.batchId, message: error.message, kind: result === "count" ? "count" : "other" });
+          await recordRefusal(error.batchId, { message: error.message, kind: result === "count" ? "count" : "other" });
           failure ??= new Error("Ada transaksi yang ditolak server dan perlu diselesaikan");
         }
       }
     } catch (error) { assertCurrent(); failure ??= error; }
+    const rejected = await storedRefusals();
+    assertCurrent();
     setStatus({ rejected });
+    if (rejected.length) failure ??= new Error("Ada transaksi yang ditolak server dan perlu diselesaikan");
     const role = (await db.users.get(actorId))?.role;
     if (role && !canSeeMoney(role)) cacheStore()?.setItem(CACHE_ROLE_KEY, role);
     // A rejected or foreign journal must not prevent fresh authorized reads.
@@ -294,7 +325,7 @@ async function tick() {
       catch (error) { assertCurrent(); failure ??= error; }
     }
     if (!failure && role) cacheStore()?.setItem(CACHE_ROLE_KEY, role);
-    const queue = await inspectSyncQueue(actorId, rejectedIds);
+    const queue = await inspectSyncQueue(actorId, new Set(rejected.map((item) => item.batchId)));
     assertCurrent();
     setStatus({ state: failure ? "error" : "idle", pending: queue.pending, blocked: queue.blocked, blockedAccounts: queue.blockedAccounts, ...(!failure ? { lastSync: Date.now() } : {}), error: failure instanceof Error ? failure.message : failure ? "Sinkronisasi gagal" : undefined });
     if (queue.retryAt) scheduleSync(queue.retryAt - Date.now());
@@ -321,17 +352,18 @@ async function withSyncLock<T>(work: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks) return navigator.locks.request("lumen-cloud-sync", work) as Promise<T>;
   return work();
 }
-function assertRejected(batchId: string) {
-  if (!status.rejected.some((item) => item.batchId === batchId)) throw new Error("Hanya transaksi yang ditolak server yang dapat diselesaikan di sini");
+async function assertRejected(batchId: string) {
+  if (!(await storedRefusals()).some((item) => item.batchId === batchId)) throw new Error("Hanya transaksi yang ditolak server yang dapat diselesaikan di sini");
 }
 const clearRejected = (batchId: string) => setStatus({ rejected: status.rejected.filter((item) => item.batchId !== batchId) });
 
 /** Staf memastikan hasil hitung fisiknya berlaku walau stok server berubah. */
 export async function confirmRejectedCount(batchId: string) {
   await withSyncLock(async () => {
-    assertRejected(batchId);
+    await assertRejected(batchId);
     const keys = [...new Set((await db.outbox.where("batchId").equals(batchId).toArray()).filter((entry) => entry.table === "parts").map((entry) => entry.key))];
     if (await rebaseRejected(batchId, keys, true) !== "done") throw new Error("Hitungan ini tidak dapat diterapkan lagi. Batalkan transaksinya, lalu lakukan Penyesuaian baru.");
+    await recordRefusal(batchId);
     clearRejected(batchId);
   });
   void syncNow();
@@ -339,7 +371,7 @@ export async function confirmRejectedCount(batchId: string) {
 export async function serverStock(key: string) { return (await fetchServerPart(key))?.stok; }
 export async function discardRejected(user: User, batchId: string, reason: string) {
   const count = await withSyncLock(async () => {
-    assertRejected(batchId);
+    await assertRejected(batchId);
     const total = await discardQueuedBatch(user, batchId, reason);
     clearRejected(batchId);
     return total;

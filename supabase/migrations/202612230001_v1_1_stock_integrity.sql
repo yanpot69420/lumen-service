@@ -1,6 +1,44 @@
 -- v1.1: keep one stock mistake from blocking or distorting later records.
 -- Redefines functions only; no business row is changed. Safe to run once more.
 begin;
+create or replace function private.visible_row(t text,r jsonb,staff_role text) returns jsonb
+language plpgsql immutable set search_path='' as $$
+begin
+  if t='users' then return r-'auth_id'; end if;
+  if staff_role in ('owner','headops') then return r; end if;
+  if t='units' then return r||jsonb_build_object('harga_beli',0,'seller_name','','seller_phone',''); end if;
+  if t='parts' then return r||jsonb_build_object('harga_modal',0); end if;
+  if t='cash_entries' then return r||jsonb_build_object('meta',coalesce(nullif(r->'meta','null'),'{}')||'{"modal":0}'::jsonb); end if;
+  if t='tickets' then
+    return r||jsonb_build_object('parts_used',(select coalesce(jsonb_agg(p||'{"modal":0}'::jsonb),'[]') from jsonb_array_elements(r->'parts_used') p));
+  end if;
+  -- Cashiers must know that a day is closed, not how much was in the drawer.
+  if t='day_closes' then return r||jsonb_build_object('expected',0,'counted',0,'selisih',0,'note',''); end if;
+  return r;
+end $$;
+revoke all on function private.visible_row(text,jsonb,text) from public,anon,authenticated;
+
+create or replace function public.sync_page(p_table text,p_after text default null,p_limit integer default 200) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare u public.users:=private.actor(); pk text; condition text:='true'; rows jsonb; lim integer:=least(greatest(p_limit,1),200);
+begin
+  if p_table<>all(array['users','settings','customers','tickets','units','parts','cash_entries','day_closes','corrections','audit_log','photos']) then raise exception 'Bukan tabel sinkronisasi'; end if;
+  pk:=case p_table when 'settings' then 'key' when 'day_closes' then 'day_key' else 'id' end;
+  if p_table='settings' then condition:=$q$key in ('storeName','storeTagline','storeAddress','storePhone','storeHours','notaFooter','waTemplates')$q$; end if;
+  if p_table='audit_log' and u.role<>'owner' then condition:='false'; end if;
+  if p_table='day_closes' and u.role not in ('owner','headops','kasir') then condition:='false'; end if;
+  if p_table='cash_entries' and u.role not in ('owner','headops') then
+    condition:=case when u.role='kasir' then format('by_user=%L::uuid and category in (''servis'',''jual_unit'',''jual_aksesoris'')',u.id) else 'false' end;
+  end if;
+  if p_table='corrections' and u.role not in ('owner','headops') then condition:=format('requested_by=%L::uuid',u.id); end if;
+  if p_table='photos' and u.role not in ('owner','headops') then condition:='ref_type<>''unit-ktp'''; end if;
+  execute format('select coalesce(jsonb_agg(private.visible_row($3,to_jsonb(r),$4)),''[]'') from (select * from public.%I where (%s) and ($1 is null or %I::text>$1) order by %I::text limit $2) r',p_table,condition,pk,pk)
+    into rows using p_after,lim,p_table,u.role;
+  return jsonb_build_object('rows',rows,'next',case when jsonb_array_length(rows)=lim then rows->(lim-1)->>pk else null end);
+end $$;
+revoke all on function public.sync_page(text,text,integer) from public,anon;
+grant execute on function public.sync_page(text,text,integer) to authenticated;
+
 create or replace function private.validate_purchase_corrections(changes jsonb, originals jsonb, actor public.users)
 returns text[] language plpgsql security definer set search_path='' as $$
 declare c jsonb; proposal jsonb; source jsonb; target jsonb; old_part jsonb; new_part jsonb; snap jsonb;
@@ -180,7 +218,13 @@ begin
         if old->>'status' in ('diambil','batal') or not ((old->>'status'='masuk' and next_status='dicek') or (old->>'status'='dicek' and next_status='konfirmasi') or (old->>'status'='dicek' and next_status='dikerjakan' and private.has_confirmed_work_history(old,r)) or (old->>'status'='konfirmasi' and next_status='dikerjakan') or (old->>'status'='dikerjakan' and next_status='selesai') or (old->>'status'='selesai' and next_status='diambil') or next_status='batal') then raise exception 'Transisi status servis tidak valid'; end if;
       end if;
       if old is not null and r-array['customer_name','phone','brand','model','keluhan','kelengkapan','biaya_jasa','harga_final','status','history','parts_used','dp','piutang','updated_at','revision'] is distinct from old-array['customer_name','phone','brand','model','keluhan','kelengkapan','biaya_jasa','harga_final','status','history','parts_used','dp','piutang','updated_at','revision'] then raise exception 'Identitas dan estimasi awal nota tidak dapat diubah'; end if;
-      if old->>'status' in ('diambil','batal') and r-array['customer_name','phone','brand','model','keluhan','kelengkapan','dp','piutang','updated_at','revision'] is distinct from old-array['customer_name','phone','brand','model','keluhan','kelengkapan','dp','piutang','updated_at','revision'] then raise exception 'Harga/status nota yang sudah ditutup tidak dapat diubah'; end if;
+      -- Restricted staff receive parts without cost, so compare everything else
+      -- on those parts; the stored cost is restored below. Otherwise a cashier
+      -- could never receive an outstanding payment on a ticket with parts.
+      if old->>'status' in ('diambil','batal') and (
+        r-array['customer_name','phone','brand','model','keluhan','kelengkapan','parts_used','dp','piutang','updated_at','revision'] is distinct from old-array['customer_name','phone','brand','model','keluhan','kelengkapan','parts_used','dp','piutang','updated_at','revision']
+        or (select jsonb_agg(p-'modal' order by n) from jsonb_array_elements(coalesce(r->'parts_used','[]')) with ordinality x(p,n)) is distinct from (select jsonb_agg(p-'modal' order by n) from jsonb_array_elements(coalesce(old->'parts_used','[]')) with ordinality x(p,n))
+      ) then raise exception 'Harga/status nota yang sudah ditutup tidak dapat diubah'; end if;
       if u.role='teknisi' and (next_status in ('diambil','batal') or (r->>'dp')::bigint>0 and old is null) then raise exception 'Teknisi tidak boleh menerima pembayaran/pembatalan'; end if;
       if old is not null and old->>'created_by' is distinct from r->>'created_by' then raise exception 'Pembuat nota tidak dapat diubah'; end if;
       parts:='[]';

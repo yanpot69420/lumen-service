@@ -25,6 +25,25 @@ Kolom **Jumlah masuk** selalu mengisi ulang angka 1 saat dikosongkan. Menghapus 
 | WhatsApp nota | "Estimasi biaya Rp0" saat biaya belum ditentukan | "menunggu hasil pengecekan" |
 | Laporan | Kas "Lainnya" di luar laba tidak terlihat | Ditampilkan sebagai baris terpisah; rumus laba tidak berubah |
 
+## Review kedua — seluruh alur bisnis (23 Desember 2026)
+
+Pengujian memakai simulasi beberapa perangkat dan peran (lihat **Pengujian**) serta use case harian lewat browser. Temuan yang diperbaiki:
+
+| Area | Sebelum | Sesudah |
+| --- | --- | --- |
+| Kasir setelah tutup kas | Perangkat Kasir tidak diberi tahu kas sudah ditutup; penjualan tampak berhasil lalu semuanya ditolak server | Kasir menerima status tutup kas tanpa nominalnya; transaksi ditolak sebelum tersimpan |
+| Pelunasan piutang oleh Kasir | Ditolak server bila nota memakai sparepart, karena modal part disamarkan untuk Kasir | Diterima; modal asli tetap dari server |
+| Tutup kas lewat tengah malam | Selalu menutup tanggal baru, sehingga seluruh hari itu terkunci | Menawarkan tanggal kemarin yang belum ditutup; saldo dihitung sampai akhir tanggal itu |
+| Tutup kas tidak sengaja | Langsung terkunci dengan satu ketukan | Ada konfirmasi dan peringatan koreksi yang masih menunggu |
+| Antrean Kasir/Teknisi yang ditolak | Tidak terlihat saat Owner masuk di perangkat itu | Alasan penolakan tersimpan bersama antrean dan dapat diselesaikan Owner/Head Ops |
+| Pelanggan sama dari dua perangkat | Nota perangkat kedua ditolak | Nota memakai profil pelanggan yang sudah ada |
+| Koreksi DP/refund | Dapat membuat refund melebihi penerimaan atau harga jual | Ditolak sebelum disimpan |
+| Pengajuan koreksi kedaluwarsa | Tidak dapat disetujui maupun ditolak | Dapat ditolak |
+| Teknisi mengubah nota tertutup | Diterima perangkat, ditolak server | Tombol disembunyikan dan ditolak dengan penjelasan |
+| Nota cetak/WhatsApp | Nota penerimaan menulis "TOTAL Rp0"; nota lunas tidak menulis LUNAS | "Menunggu hasil pengecekan" dan "LUNAS" |
+
+Migrasi `202612230001_v1_1_stock_integrity.sql` diperluas. Jika versi sebelumnya sudah pernah dijalankan, jalankan ulang file yang sama; isinya hanya definisi fungsi.
+
 ## Cara membetulkan data yang terlanjur salah
 
 Berlaku bila barang belum dijual, dipakai, atau direstok lagi, dan kas hari pembelian belum ditutup.
@@ -44,8 +63,8 @@ Jika barang sudah bergerak atau kas sudah ditutup, jumlah dapat dibetulkan lewat
 
 ## Pengujian
 
-- Mesin sinkronisasi asli dijalankan terhadap SQL asli (PGlite) dengan perangkat kedua yang menulis lewat RPC yang sama: `tests/fixtures/stock-sync-scenario.ts`.
-- Aturan lokal: `tests/v11-stock-integrity.test.ts`. Upgrade migrasi dibandingkan dengan instalasi baru di `tests/preflight-cloud.test.ts`.
-- 24 pemeriksaan melalui browser Chromium pada mode lokal dan cloud tiruan (dua perangkat, putus dan sambung internet).
+- **Simulasi toko** (`tests/simulation/`): empat perangkat dengan peran Owner, Head Ops, Kasir, dan Teknisi menjalankan 25 jenis tindakan secara acak terhadap SQL asli, termasuk putus internet, ganti akun, tutup kas, dan penyelesaian transaksi yang ditolak. Setelah itu data setiap perangkat dibandingkan dengan server, lalu stok, saldo laci, piutang, status HP, dan laba dihitung ulang secara terpisah. Jalankan rentang lain dengan `bun tests/simulation/run.ts 1 20`. Empat bug yang sengaja ditanam tertangkap semuanya.
+- Skenario konflik tertentu: `tests/fixtures/stock-sync-scenario.ts`. Aturan lokal: `tests/v11-stock-integrity.test.ts`. Upgrade migrasi dibandingkan dengan instalasi baru di `tests/preflight-cloud.test.ts`.
+- Use case harian melalui Chromium dengan empat peran sekaligus: penerimaan servis sampai lunas, klaim garansi, beli–jual–retur HP, jual sparepart, koreksi dan persetujuan, pembatasan akses, laporan, serta tutup kas.
 
-Belum diuji: Supabase production, HP Android/iPhone fisik, kamera, dan printer thermal.
+Belum diuji: Supabase production, HP Android/iPhone fisik, kamera, dan printer thermal. Rebase stok mengikuti harga jual terbaru di server; pemakaian part oleh Kasir/Teknisi yang harganya berubah saat itu tetap harus ditambahkan ulang.
