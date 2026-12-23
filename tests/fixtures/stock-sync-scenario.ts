@@ -56,7 +56,7 @@ Object.defineProperty(globalThis, "window", { value: new EventTarget(), configur
 const { db } = await import("@/db/db");
 const { adjustPart, restockPart, savePart, sellPart } = await import("@/db/parts");
 const { correctPurchase, purchaseContext } = await import("@/db/purchases");
-const { closeCash, expectedCashToday } = await import("@/db/cash");
+const { closeCash, expectedCashToday, requestCorrection } = await import("@/db/cash");
 const { changeStatus, createTicket, payPiutang, removePart, usePart } = await import("@/db/tickets");
 const { confirmRejectedCount, discardRejected, getSyncStatus, pullCore, startSync, stopSync, syncNow } = await import("@/db/sync");
 await db.open();
@@ -150,6 +150,7 @@ await clean("terkirim setelah tersambung");
 
 // 6. Harga jual diubah setelah salah restok, lalu pembelian tetap dapat dikoreksi.
 const charger = await savePart(ops, item("Charger A14"));
+await Bun.sleep(2);
 await restockPart(ops, charger, 15, 500_000, "tunai");
 await clean("restok salah ketik");
 const typo = await local(charger);
@@ -220,6 +221,21 @@ assert.equal((await fresh(debt)).partsUsed[0].modal, 0, "modal part disamarkan u
 await payPiutang(cashier, await fresh(debt), (await fresh(debt)).piutang!, "tunai");
 await clean("Kasir melunasi piutang nota bersparepart");
 assert.equal((await fresh(debt)).piutang, 0);
+
+// 9b-2. Kas dapat terunduh sebelum notanya. Mengoreksinya sendirian akan membuat
+// piutang nota tidak ikut berubah: ditolak di perangkat dan di server.
+const settled = (await db.cash.where("refId").equals(debt.id).toArray()).find((row) => row.meta?.paymentKind === "piutang")!;
+const hidden = await fresh(debt);
+db.syncCapture = false; await db.tickets.delete(debt.id);
+await assert.rejects(requestCorrection(cashier, settled.id, { amount: 1_000, note: settled.note, voided: 0 }, "Salah"), /belum selesai diunduh/);
+await db.tickets.put(hidden); db.syncCapture = true;
+const stored = (await pg.query<{ c: Record<string, unknown> }>("select to_jsonb(c) c from cash_entries c where id=$1", [settled.id])).rows[0].c;
+const correctionId = crypto.randomUUID();
+const alone = await rpc(owner.id, "apply_changes", { p_batch_id: crypto.randomUUID(), p_changes: [
+  { table: "cash_entries", key: settled.id, expected_version: stored.revision, row: { ...stored, amount: 1_000 } },
+  { table: "corrections", key: correctionId, expected_version: 0, row: { id: correctionId, at: new Date().toISOString(), entity: "cash", entity_id: settled.id, reason: "Salah", before_data: { amount: stored.amount, note: stored.note, voided: 0 }, after_data: { amount: 1_000, note: stored.note, voided: 0 }, requested_by: owner.id, requested_by_name: "owner", status: "approved", decided_by: owner.id, decided_by_name: "owner", decided_at: new Date().toISOString() } },
+] });
+assert.match(alone.error?.message ?? "", /menyertakan notanya/);
 
 // 9c. Kasir harus tahu kas ditutup, tanpa mengetahui isi laci.
 stopSync(); account = ops.id; await pullCore(ops.id); startSync(ops.id); await syncNow();

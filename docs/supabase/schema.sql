@@ -2395,6 +2395,11 @@ begin
           and at<=(r->>'closed_at')::timestamptz;
       if total<>(r->>'expected')::bigint or (r->>'selisih')::bigint<>(r->>'counted')::bigint-total then raise exception 'Saldo tutup kas berbeda dari jurnal server'; end if;
     end if;
+    -- A correction must carry the ticket or phone whose balance it changes.
+    if t='cash_entries' and old is not null and (old->'amount' is distinct from r->'amount' or (old->>'voided')::boolean is distinct from (r->>'voided')::boolean) then
+      if old->>'category'='servis' and old->>'ref_type'='ticket' and not exists(select 1 from jsonb_array_elements(p_changes) x where x->>'table'='tickets' and x->>'key'=old->>'ref_id') then raise exception 'Koreksi kas servis harus menyertakan notanya'; end if;
+      if old->>'category'='jual_unit' and exists(select 1 from public.units un where un.id=(old->>'ref_id')::uuid and un.status='terjual' and un.sold_price is distinct from (select amount from public.cash_entries where ref_id=un.id and category='jual_unit' order by at desc limit 1)) then raise exception 'Koreksi penjualan harus menyertakan harga jual unit'; end if;
+    end if;
     if t='cash_entries' and old is null and u.role='kasir' then
       if r->>'category'='servis' and not exists(select 1 from jsonb_array_elements(p_changes) x where x->>'table'='tickets' and x->>'key'=r->>'ref_id') then raise exception 'Pembayaran harus menyertakan nota'; end if;
       if r->>'category'='jual_unit' and not exists(select 1 from jsonb_array_elements(p_changes) x where x->>'table'='units' and x->>'key'=r->>'ref_id' and x->'row'->>'status'='terjual') then raise exception 'Penjualan harus menyertakan unit'; end if;

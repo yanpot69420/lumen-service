@@ -38,6 +38,7 @@ Pengujian memakai simulasi beberapa perangkat dan peran (lihat **Pengujian**) se
 | Antrean Kasir/Teknisi yang ditolak | Tidak terlihat saat Owner masuk di perangkat itu | Alasan penolakan tersimpan bersama antrean dan dapat diselesaikan Owner/Head Ops |
 | Pelanggan sama dari dua perangkat | Nota perangkat kedua ditolak | Nota memakai profil pelanggan yang sudah ada |
 | Koreksi DP/refund | Dapat membuat refund melebihi penerimaan atau harga jual | Ditolak sebelum disimpan |
+| Koreksi kas saat nota belum terunduh | Kas berubah tetapi DP/piutang nota tidak | Ditolak perangkat dan server sampai notanya tersedia |
 | Pengajuan koreksi kedaluwarsa | Tidak dapat disetujui maupun ditolak | Dapat ditolak |
 | Teknisi mengubah nota tertutup | Diterima perangkat, ditolak server | Tombol disembunyikan dan ditolak dengan penjelasan |
 | Nota cetak/WhatsApp | Nota penerimaan menulis "TOTAL Rp0"; nota lunas tidak menulis LUNAS | "Menunggu hasil pengecekan" dan "LUNAS" |

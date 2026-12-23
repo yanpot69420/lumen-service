@@ -20,6 +20,7 @@ beforeEach(async () => { db.syncCapture = false; await db.open(); for (const tab
 
 test("a mistyped restock (15 instead of 5) can be repaired after a count adjustment and a price change", async () => {
   const id = await savePart(owner, item);
+  await Bun.sleep(2); // Purchases in the same millisecond have no order and are refused.
   await restockPart(owner, id, 15, 500_000, "tunai");
   await adjustPart(owner, id, 15, "Disamakan dengan rak", 25);
   const wrong = await purchaseOf(500_000);

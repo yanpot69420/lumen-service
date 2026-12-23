@@ -79,6 +79,10 @@ export async function closeCash(user: User, counted: number, note: string, displ
 }
 async function validateUnitCorrection(entry: CashEntry, after: { amount: number; voided: 0 | 1 }) {
   if (entry.locked || await db.dayCloses.get(entry.dayKey)) throw new Error("Kas tanggal transaksi sudah ditutup. Koreksi tidak dapat diterapkan; lakukan rekonsiliasi pada periode yang masih terbuka.");
+  // Kas dapat terunduh sesaat sebelum notanya. Mengoreksinya saat itu akan
+  // membuat DP, piutang, atau harga jual pada nota tidak ikut berubah.
+  const owner = entry.refId ? entry.refType === "ticket" ? await db.tickets.get(entry.refId) : entry.refType === "unit" ? await db.units.get(entry.refId) : true : true;
+  if (!owner) throw new Error("Nota atau unit transaksi ini belum selesai diunduh. Tunggu sinkronisasi, lalu coba lagi.");
   if (entry.category === "restok_part" && (entry.meta?.purchase || entry.meta?.purchaseRefundFor)) throw new Error("Gunakan Koreksi Pembelian agar stok, modal, dan kas diperbarui bersama");
   if (entry.category === "jual_unit" && after.voided) throw new Error("Pembatalan penjualan unit harus melalui Retur Unit");
   if (entry.category === "retur_unit" && after.voided) throw new Error("Jurnal retur unit tidak dapat dibatalkan karena unit sudah kembali ke stok. Koreksi nominal refund bila diperlukan.");

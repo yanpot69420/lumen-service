@@ -109,9 +109,11 @@ export async function simulate(seed: number, { days = 3, rounds = 4, actions = 1
       await ho.call("close", midnight); await settle(ho);
       for (const d of devices) await settle(d);
       if (!midnight) { // The shop stays open for unpaid work after closing cash.
+        const closed = () => Object.entries(result.rejected).filter(([message]) => message.includes("sudah ditutup")).reduce((sum, [, count]) => sum + count, 0);
+        const before = closed();
         for (const log of await Promise.all(devices.map((d) => d.call<[string, string][]>("run", { count: 6, skip: [] })))) for (const [action, outcome] of log) { result.actions++; if (outcome !== "ok") tally(result.refusedLocally, `${action}: ${outcome}`); }
         for (const d of devices) await settle(d);
-        assert.ok(!Object.keys(result.rejected).some((message) => !late && message.includes("sudah ditutup")), "perangkat tidak tahu kas sudah ditutup");
+        assert.equal(closed(), before, "perangkat tidak tahu kas sudah ditutup");
       }
     }
     for (const d of devices) await settle(d);
