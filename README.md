@@ -48,6 +48,8 @@ Versi server dan frontend dalam rilis ini harus dipasang bersama. Pemulihan back
 
 Fitur pelanggan memerlukan migrasi `202610200007_customers.sql` di cloud. Data pelanggan ikut backup versi 4; backup versi 1–3 tanpa tabel pelanggan tetap dapat dipulihkan. Panduan operasional ada di [docs/CUSTOMERS.md](docs/CUSTOMERS.md).
 
+Sparepart yang dibeli untuk satu servis dapat dicatat langsung di nota ("Beli khusus") tanpa masuk daftar stok; migrasi `202612230002_v1_1_special_parts.sql` wajib dipasang.
+
 Review v1.1 (Desember 2026) memperbaiki input jumlah stok, konflik antarperangkat, dan koreksi pembelian; migrasi `202612230001_v1_1_stock_integrity.sql` wajib dipasang. Rinciannya ada di [docs/V1_1_STOCK_REVIEW.md](docs/V1_1_STOCK_REVIEW.md).
 
 Pemeriksaan 21 Oktober 2026 menghasilkan **145 tes lulus** dan perbaikan alur servis, garansi, retur, stok, koreksi kas, backup, serta pencarian publik. Rilis ini juga memerlukan migrasi `202610210001_preflight_integrity.sql`. Bukti dan batas pengujian tercatat di [docs/PREFLIGHT.md](docs/PREFLIGHT.md); lanjutkan ke staging sebelum operasional produksi.

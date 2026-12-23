@@ -67,6 +67,22 @@ Nota klaim lama yang partnya sudah berharga tidak diubah otomatis. Selama notany
 
 **Masih terbuka (teknis):** setiap siklus sinkronisasi mengambil seluruh tabel. v1.1 menghindari penulisan ulang data yang sama, tetapi pengambilan bertahap memerlukan perubahan server tersendiri.
 
+## Sparepart "Beli khusus" (23 Desember 2026)
+
+Untuk barang yang dibeli demi satu servis dan tidak pernah masuk daftar stok. Dicatat dari detail nota (**Tambah → Beli khusus**) atau saat membuat nota baru.
+
+| Aturan | Penerapan |
+| --- | --- |
+| Pencatat | Owner, Head Ops, Kasir. Teknisi tidak, dan tidak melihat harga belinya. Kasir melihat harga beli barang khusus saja |
+| Pembayaran | Lunas saat dicatat (tunai, QRIS, atau transfer); kas keluar tercatat otomatis |
+| Laba | Pembelian tidak langsung mengurangi laba. Harga beli dihitung sekali sebagai modal saat nota ditutup |
+| Nota pelanggan | Hanya memuat harga ke pelanggan. Klaim garansi yang masih berlaku tetap Rp0 |
+| Dikeluarkan dari nota | Dikembalikan ke penjual (uang masuk kas) atau disimpan di stok |
+| Servis batal | Dipilih per barang: disimpan di stok, dikembalikan ke penjual, atau hangus sebagai biaya toko |
+| Salah harga beli | Ajukan koreksi pada baris kasnya. Setelah disetujui, modal di nota ikut berubah. Tidak berlaku lagi setelah barang keluar dari nota |
+
+Barang yang disimpan ke stok digabung dengan sparepart bernama, merek, dan kategori sama memakai modal rata-rata; bila belum ada, dibuat baru. Pengujian: `tests/special-parts.test.ts` dan simulasi toko.
+
 ## Pengujian
 
 - **Simulasi toko** (`tests/simulation/`): empat perangkat dengan peran Owner, Head Ops, Kasir, dan Teknisi menjalankan 25 jenis tindakan secara acak terhadap SQL asli, termasuk putus internet, ganti akun, tutup kas, dan penyelesaian transaksi yang ditolak. Setelah itu data setiap perangkat dibandingkan dengan server, lalu stok, saldo laci, piutang, status HP, dan laba dihitung ulang secara terpisah. Jalankan rentang lain dengan `bun tests/simulation/run.ts 1 20`. Empat bug yang sengaja ditanam tertangkap semuanya.

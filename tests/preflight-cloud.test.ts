@@ -148,6 +148,11 @@ test("upgrade preserves legacy duplicates for reconciliation, then matches the f
     const stockMigration = await readFile(new URL("../supabase/migrations/202612230001_v1_1_stock_integrity.sql", import.meta.url), "utf8");
     await upgraded.exec(stockMigration);
     await upgraded.exec(stockMigration);
+    const specialMigration = await readFile(new URL("../supabase/migrations/202612230002_v1_1_special_parts.sql", import.meta.url), "utf8");
+    await upgraded.exec(specialMigration);
+    await upgraded.exec(specialMigration);
+    const visible = "select pg_get_functiondef('private.visible_row(text,jsonb,text)'::regprocedure) as definition, pg_get_functiondef('public.sync_page(text,text,integer)'::regprocedure) as page";
+    expect((await upgraded.query(visible)).rows).toEqual((await pg.query(visible)).rows);
     const sql = "select pg_get_functiondef('public.apply_changes(uuid,jsonb)'::regprocedure) as definition";
     expect((await upgraded.query(sql)).rows).toEqual((await pg.query(sql)).rows);
     const corrections = "select pg_get_functiondef('private.validate_purchase_corrections(jsonb,jsonb,public.users)'::regprocedure) as definition";

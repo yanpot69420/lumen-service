@@ -1,6 +1,8 @@
+import { can } from "@/auth/roles";
 import { useUser } from "@/auth/session";
 import { PageBody, PageHeader } from "@/components/layout/app-shell";
 import { PhotoManager } from "@/components/photos";
+import { completeSpecial, EMPTY_SPECIAL, readSpecialForms, SpecialPartFields, type SpecialPartForm } from "@/components/special-part";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -29,10 +31,10 @@ const SECTION = "space-y-4 rounded-[1.5rem] border border-transparent bg-white p
 const SECTION_TITLE = "flex items-center gap-3 text-base font-bold text-brand-950";
 const SECTION_NUMBER = "inline-flex size-8 items-center justify-center rounded-xl bg-slate-50 text-xs text-brand-700";
 let activeIntakeSession: symbol | undefined;
-type Draft = { f: typeof EMPTY; kelengkapan: string[]; complaints: string[] };
-const emptyDraft = (): Draft => ({ f: { ...EMPTY }, kelengkapan: [], complaints: [] });
-const copyDraft = (draft: Draft): Draft => ({ f: { ...draft.f }, kelengkapan: [...draft.kelengkapan], complaints: [...draft.complaints] });
-const draftValue = (draft: Draft) => !Object.values(draft.f).some(Boolean) && !draft.kelengkapan.length && !draft.complaints.length ? "" : JSON.stringify(draft);
+type Draft = { f: typeof EMPTY; kelengkapan: string[]; complaints: string[]; specials: SpecialPartForm[] };
+const emptyDraft = (): Draft => ({ f: { ...EMPTY }, kelengkapan: [], complaints: [], specials: [] });
+const copyDraft = (draft: Draft): Draft => ({ f: { ...draft.f }, kelengkapan: [...draft.kelengkapan], complaints: [...draft.complaints], specials: draft.specials.map((x) => ({ ...x })) });
+const draftValue = (draft: Draft) => !Object.values(draft.f).some(Boolean) && !draft.kelengkapan.length && !draft.complaints.length && !draft.specials.length ? "" : JSON.stringify(draft);
 
 export function ServisBaruPage() {
   const user = useUser();
@@ -43,6 +45,9 @@ export function ServisBaruPage() {
   const [f, setF] = useState(EMPTY);
   const [kelengkapan, setKelengkapan] = useState<string[]>([]);
   const [complaints, setComplaints] = useState<string[]>([]);
+  const [specials, setSpecials] = useState<SpecialPartForm[]>([]);
+  const canBuy = can(user.role, "buyPart");
+  const parts = useLiveQuery(() => db.parts.toArray(), []);
   const [loaded, setLoaded] = useState(false);
   const [restored, setRestored] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -90,7 +95,7 @@ export function ServisBaruPage() {
   const device = parseDevice(f.device, devices);
   const keluhan = complaintText(complaints, f.keluhan);
   const photoCount = useLiveQuery(() => db.photos.where(DRAFT_PHOTO_REF).count(), []);
-  const valid = !!(f.customerName.trim() && device.brand && keluhan && (photoCount ?? 0) > 0);
+  const valid = !!(f.customerName.trim() && device.brand && keluhan && (photoCount ?? 0) > 0 && (!canBuy || specials.every(completeSpecial)));
   const completedSections = [!!f.customerName.trim(), !!device.brand, !!keluhan, (photoCount ?? 0) > 0];
 
   useEffect(() => {
@@ -120,7 +125,7 @@ export function ServisBaruPage() {
             phone: typeof d.f?.phone === "string" ? d.f.phone : "",
             device: typeof d.f?.device === "string" ? d.f.device : deviceLabel({ brand: d.f?.brand ?? "", model: d.f?.model ?? "" }),
             keluhan: typeof d.f?.keluhan === "string" ? d.f.keluhan : "",
-          }, kelengkapan: Array.isArray(d.kelengkapan) ? d.kelengkapan.filter((x: unknown) => typeof x === "string") : [], complaints: Array.isArray(d.complaints) ? d.complaints.filter((x: unknown) => typeof x === "string") : [] };
+          }, kelengkapan: Array.isArray(d.kelengkapan) ? d.kelengkapan.filter((x: unknown) => typeof x === "string") : [], complaints: Array.isArray(d.complaints) ? d.complaints.filter((x: unknown) => typeof x === "string") : [], specials: canBuy ? readSpecialForms(d.specials) : [] };
           applyDraft(restoredDraft, 0);
           persisted.current = { draft: copyDraft(restoredDraft), revision: 0 };
           setRestored(true);
@@ -151,7 +156,7 @@ export function ServisBaruPage() {
     handledCustomerRequest.current = requested;
     const customer = profiles.find((c) => c.id === requested);
     if (customer) {
-      const hasDraft = Object.values(f).some(Boolean) || kelengkapan.length > 0 || complaints.length > 0 || photoCount > 0;
+      const hasDraft = Object.values(f).some(Boolean) || kelengkapan.length > 0 || complaints.length > 0 || specials.length > 0 || photoCount > 0;
       const sameCustomer = f.customerId === customer.id || (customer.phoneNormalized && waPhone(f.phone) === customer.phoneNormalized && f.customerName.trim().toLowerCase() === customer.name.toLowerCase());
       if (hasDraft && !sameCustomer) {
         setPendingCustomer(customer);
@@ -167,7 +172,7 @@ export function ServisBaruPage() {
     const next = new URLSearchParams(params);
     next.delete("customer");
     setParams(next, { replace: true });
-  }, [loaded, profiles, photoCount, f, kelengkapan, complaints, params, setParams, toast, undoBusy]);
+  }, [loaded, profiles, photoCount, f, kelengkapan, complaints, specials, params, setParams, toast, undoBusy]);
 
   function applyDraft(next: Draft, nextRevision = ++revisionCounter.current) {
     draft.current = copyDraft(next);
@@ -176,6 +181,7 @@ export function ServisBaruPage() {
     setF(next.f);
     setKelengkapan(next.kelengkapan);
     setComplaints(next.complaints);
+    setSpecials(next.specials);
   }
 
   function editDraft(next: Draft) {
@@ -289,7 +295,7 @@ export function ServisBaruPage() {
         customerId: f.customerId || undefined,
         customerName: f.customerName.trim(), phone: f.phone.trim(), ...device,
         keluhan, kelengkapan, estimasi: 0, dp: 0,
-      }, [], "tunai", undefined, "servis-baru", submittedRequest), {
+      }, [], "tunai", undefined, "servis-baru", submittedRequest, canBuy ? specials.map((x) => completeSpecial(x)!) : []), {
         pending: "Menyimpan nota…", success: (saved) => `Nota ${saved.noNota} dibuat`,
         onUndoBusy,
         beforeUndo: () => assertDraftUnchanged(expectedGeneration, submitted.revision),
@@ -452,10 +458,24 @@ export function ServisBaruPage() {
                 <p className="text-xs text-slate-500">Minimal satu foto. Ketuk kamera untuk mengambil foto HP.</p>
                 <PhotoManager refType={DRAFT_PHOTO_REF.refType} refId={DRAFT_PHOTO_REF.refId} label="Ambil foto" canDelete onBusyChange={setPhotoBusy} />
               </section>
+              {canBuy && (
+                <section className={cn(SECTION, "lg:col-span-2")} aria-labelledby="intake-parts" onFocus={() => setSearch(null)}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div><h2 id="intake-parts" className="text-base font-bold text-brand-950">Sparepart yang dibeli khusus</h2><p className="mt-1 text-sm text-slate-500">Boleh dilewati. Isi hanya bila barangnya sudah dibeli untuk servis ini.</p></div>
+                    <Button variant="secondary" className="min-h-11" onClick={() => editDraft({ ...draft.current, specials: [...draft.current.specials, { ...EMPTY_SPECIAL }] })}><Plus className="size-4" /> {specials.length ? "Tambah lagi" : "Tambah sparepart"}</Button>
+                  </div>
+                  {specials.length > 0 && <div className="grid gap-4 lg:grid-cols-2">{specials.map((item, i) => (
+                    <div key={i} className="min-w-0 space-y-3 rounded-[20px] border border-slate-200 p-4">
+                      <SpecialPartFields value={item} parts={parts} onChange={(next) => editDraft({ ...draft.current, specials: draft.current.specials.map((x, n) => n === i ? next : x) })} />
+                      <button type="button" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-red-600" onClick={() => editDraft({ ...draft.current, specials: draft.current.specials.filter((_, n) => n !== i) })}><Trash2 className="size-4" /> Hapus baris ini</button>
+                    </div>
+                  ))}</div>}
+                </section>
+              )}
             </fieldset>
             <div data-service-savebar className="fixed inset-x-0 bottom-[calc(3.25rem+env(safe-area-inset-bottom))] z-20 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-60">
               <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-2 sm:gap-4 lg:px-4">
-                <p className="flex-1 text-xs text-slate-500" aria-live="polite">{undoBusy ? "Membatalkan perubahan…" : busy ? "Menyimpan nota…" : photoBusy ? "Menyiapkan foto…" : valid ? "Siap disimpan · draft tersimpan otomatis" : "Lengkapi nama, perangkat, keluhan, dan satu foto."}</p>
+                <p className="flex-1 text-xs text-slate-500" aria-live="polite">{undoBusy ? "Membatalkan perubahan…" : busy ? "Menyimpan nota…" : photoBusy ? "Menyiapkan foto…" : valid ? "Siap disimpan · draft tersimpan otomatis" : canBuy && completedSections.every(Boolean) ? "Lengkapi nama, jumlah, dan harga beli sparepart, atau hapus barisnya." : "Lengkapi nama, perangkat, keluhan, dan satu foto."}</p>
                 <Button type="submit" size="lg" className="w-full sm:w-auto sm:min-w-48" disabled={!valid || busy || photoBusy || undoBusy}>{undoBusy ? "Membatalkan…" : busy ? "Menyimpan…" : "Simpan Nota"}</Button>
               </div>
             </div>

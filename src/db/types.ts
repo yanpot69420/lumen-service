@@ -37,6 +37,8 @@ export interface StatusEvent {
   at: number;
   by: string;
   note?: string;
+  /** Sparepart khusus yang dipindahkan dari nota ini ke stok. */
+  masukStok?: { id: string; partId: string; }[];
 }
 
 export interface PartUsed {
@@ -46,6 +48,8 @@ export interface PartUsed {
   qty: number;
   harga: number; // harga jual per pcs saat dipakai
   modal: number; // snapshot modal per pcs
+  /** Dibeli khusus untuk nota ini: tidak pernah masuk stok, `partId` kosong. */
+  khusus?: true;
 }
 
 export interface Ticket extends Versioned {
@@ -172,7 +176,9 @@ export interface CashEntry extends Versioned {
   note: string;
   refType?: "ticket" | "unit" | "part";
   refId?: string;
-  meta?: { modal?: number; qty?: number; paymentKind?: "dp" | "settlement" | "piutang" | "refund"; purchase?: PurchaseSnapshot; purchaseRefundFor?: string; };
+  meta?: { modal?: number; qty?: number; paymentKind?: "dp" | "settlement" | "piutang" | "refund"; purchase?: PurchaseSnapshot; purchaseRefundFor?: string;
+    /** Pembelian / pengembalian sparepart khusus nota, menunjuk `PartUsed.id`. */
+    khusus?: string; khususRefund?: string; };
   by: string;
   byName: string;
   locked: 1 | 0;

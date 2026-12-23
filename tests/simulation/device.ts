@@ -57,6 +57,7 @@ const open = async () => (await db.tickets.toArray()).filter((t) => !["diambil",
 const stocked = async () => (await db.parts.toArray()).filter((p) => p.stok > 0);
 let serial = 0;
 const BRANDS = ["Samsung", "Vivo", "Oppo"];
+const special = () => ({ nama: pick(["LCD khusus", "Baterai khusus", "Fleksibel"])!, qty: int(1, 2), beli: int(5, 300) * 1000 + int(0, 9), harga: chance(0.1) ? 0 : int(50, 600) * 1000, method: method() });
 
 /** Each action mirrors one button in the app; null means nothing to act on. */
 const actions: Record<string, () => Promise<unknown>> = {
@@ -76,7 +77,7 @@ const actions: Record<string, () => Promise<unknown>> = {
   sellUnit: async () => { const u = pick((await db.units.toArray()).filter((x) => x.status === "stok")); return u && units.sellUnit(me, u, { soldPrice: int(600, 4000) * 1000, buyerName: "Pembeli", buyerPhone: "", garansiHari: 7, method: method() }); },
   returnUnit: async () => { const u = pick((await db.units.toArray()).filter((x) => x.status === "terjual")); return u && units.returUnit(me, u, { refund: chance(0.2) ? 0 : Math.floor((u.soldPrice ?? 0) * pick([1, 1, 0.8])!), method: method(), alasan: "Rusak" }); },
   priceUnit: async () => { const u = pick((await db.units.toArray()).filter((x) => x.status === "stok")); return u && units.setUnitPrice(me, u.id, int(600, 4000) * 1000); },
-  intake: async () => tickets.createTicket(me, { customerName: pick(["Budi", "Sari", "Tono", `Tamu ${name}${++serial}`])!, phone: chance(0.4) ? "" : `081200000${int(1, 3)}`, brand: pick(BRANDS)!, model: "A1", keluhan: "Layar", kelengkapan: ["Unit saja"], estimasi: chance(0.3) ? int(50, 300) * 1000 : 0, dp: can(me.role, "sell") && chance(0.4) ? int(10, 200) * 1000 : 0 }, [photo()], method()),
+  intake: async () => tickets.createTicket(me, { customerName: pick(["Budi", "Sari", "Tono", `Tamu ${name}${++serial}`])!, phone: chance(0.4) ? "" : `081200000${int(1, 3)}`, brand: pick(BRANDS)!, model: "A1", keluhan: "Layar", kelengkapan: ["Unit saja"], estimasi: chance(0.3) ? int(50, 300) * 1000 : 0, dp: can(me.role, "sell") && chance(0.4) ? int(10, 200) * 1000 : 0 }, [photo()], method(), undefined, undefined, undefined, can(me.role, "buyPart") && chance(0.3) ? [special(), ...(chance(0.3) ? [special()] : [])] : []),
   progress: async () => {
     const t = pick(await open()); if (!t) return;
     if (t.status === "dicek") return tickets.submitServicePrice(me, t, chance(0.1) ? 0 : int(20, 500) * 1000, chance(0.5));
@@ -86,9 +87,13 @@ const actions: Record<string, () => Promise<unknown>> = {
   },
   finish: async () => { const t = pick((await db.tickets.toArray()).filter((x) => x.status === "selesai")); return t && tickets.changeStatus(me, t, "diambil", { bayar: tickets.ticketSisa(t), method: method() }); },
   usePart: async () => { const t = pick(await open()), p = pick(await stocked()); return t && p && tickets.usePart(me, t, p.id, int(1, Math.min(2, p.stok))); },
-  removePart: async () => { const t = pick((await open()).filter((x) => x.partsUsed.length)); return t && tickets.removePart(me, t, int(0, t.partsUsed.length - 1)); },
+  removePart: async () => { const t = pick((await open()).filter((x) => x.partsUsed.some((p) => !p.khusus))); return t && tickets.removePart(me, t, t.partsUsed.indexOf(pick(t.partsUsed.filter((p) => !p.khusus))!)); },
+  buyPart: async () => { const t = pick(await open()); return t && tickets.addSpecialPart(me, t, special()); },
+  releasePart: async () => { const t = pick((await open()).filter((x) => x.partsUsed.some((p) => p.khusus))); return t && tickets.removeSpecialPart(me, t, pick(t.partsUsed.filter((p) => p.khusus))!.id!, chance(0.5) ? "stok" : "kembali", method()); },
+  undoBuyPart: async () => { const t = pick(await open()); if (!t) return; const { undo } = await withServiceUndo(me, "Beli", () => tickets.addSpecialPart(me, t, special())); return undo && undoServiceChange(me, undo.id); },
+  correctSpecial: async () => { const e = pick((await db.cash.toArray()).filter((c) => c.meta?.khusus && !c.locked)); return e && cash.requestCorrection(me, e.id, { amount: chance(0.3) ? e.amount + 1 : int(1, 200) * 2000, note: e.note, voided: chance(0.15) ? 1 : 0 }, "Salah harga beli", e); },
   revise: async () => { const t = pick((await open()).filter((x) => ["konfirmasi", "dikerjakan", "selesai"].includes(x.status))); return t && tickets.reviseJasa(me, t, int(0, 600) * 1000, "Nego"); },
-  cancel: async () => { const t = pick(await open()); return t && tickets.changeStatus(me, t, "batal", { note: "Batal", refundDp: chance(0.6), method: method(), returnParts: chance(0.6) }); },
+  cancel: async () => { const t = pick(await open()); return t && tickets.changeStatus(me, t, "batal", { note: "Batal", refundDp: chance(0.6), method: method(), returnParts: chance(0.6), khusus: Object.fromEntries(t.partsUsed.filter((p) => p.khusus).map((p) => [p.id!, pick(["stok", "kembali", "hangus"] as const)!])), khususMethod: method() }); },
   payDebt: async () => { const t = pick((await db.tickets.toArray()).filter((x) => (x.piutang ?? 0) > 0)); return t && tickets.payPiutang(me, t, chance(0.6) ? t.piutang! : int(1, t.piutang!), method()); },
   claim: async () => { const t = pick((await db.tickets.toArray()).filter((x) => x.status === "diambil" && !x.garansiDari)); return t && tickets.createGaransiClaim(me, t, "Kambuh"); },
   editInfo: async () => { const t = pick(await db.tickets.toArray()); return t && tickets.updateTicketInfo(me, t, { customerName: t.customerName, phone: t.phone, brand: t.brand, model: `A${int(1, 99)}`, keluhan: t.keluhan, kelengkapan: t.kelengkapan }); },
@@ -106,7 +111,7 @@ const actions: Record<string, () => Promise<unknown>> = {
   decide: async () => { const c = pick((await db.corrections.toArray()).filter((x) => x.status === "pending")); return c && cash.decideCorrection(me, c.id, chance(0.7)); },
   customer: async () => customers.saveCustomer(me, { name: `Langganan ${name}${++serial}`, phone: `0813${int(1000000, 9999999)}`, notes: "", isRegular: true }),
 };
-const NEEDS: Record<string, Parameters<typeof can>[1]> = { newPart: "stock", editPart: "stock", restock: "stock", opname: "stock", correctPurchase: "stock", sellPart: "sell", sellUnit: "sell", finish: "sell", cancel: "sell", payDebt: "sell", buyUnit: "purchase", returnUnit: "purchase", priceUnit: "purchase", manualCash: "cash", correctCash: "correction", decide: "approve", customer: "customers" };
+const NEEDS: Record<string, Parameters<typeof can>[1]> = { buyPart: "buyPart", releasePart: "buyPart", undoBuyPart: "buyPart", correctSpecial: "correction", newPart: "stock", editPart: "stock", restock: "stock", opname: "stock", correctPurchase: "stock", sellPart: "sell", sellUnit: "sell", finish: "sell", cancel: "sell", payDebt: "sell", buyUnit: "purchase", returnUnit: "purchase", priceUnit: "purchase", manualCash: "cash", correctCash: "correction", decide: "approve", customer: "customers" };
 
 async function release() { // A real operator waits out the eight-second Undo window.
   await db.outbox.toCollection().modify((row) => { delete row.notBefore; });

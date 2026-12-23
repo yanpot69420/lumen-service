@@ -17,7 +17,7 @@ async function nextPartVersion(part: Part): Promise<number> {
   return (part._version ?? 0) + new Set(queued.map((row) => row.batchId)).size + 1;
 }
 
-const partIdentity = (part: Pick<Part, "nama" | "brand" | "kategori">) => `${part.kategori}|${getPartBrand(part)}|${part.nama.trim().replace(/\s+/g, " ").toLowerCase()}`;
+export const partIdentity = (part: Pick<Part, "nama" | "brand" | "kategori">) => `${part.kategori}|${getPartBrand(part)}|${part.nama.trim().replace(/\s+/g, " ").toLowerCase()}`;
 
 export type PartCatalogSnapshot = Pick<Part, "nama" | "brand" | "kategori" | "hargaJual" | "minStok">;
 export interface SavePartOptions { displayed?: PartCatalogSnapshot; initialPaymentMethod?: CashMethod; }

@@ -2,6 +2,7 @@ import { can } from "@/auth/roles";
 import { useUser } from "@/auth/session";
 import { PageBody, PageHeader } from "@/components/layout/app-shell";
 import { MethodPicker } from "@/components/method-picker";
+import { completeSpecial, EMPTY_SPECIAL, SpecialPartFields } from "@/components/special-part";
 import { PhotoManager } from "@/components/photos";
 import { useServiceAction } from "@/components/use-service-action";
 import { Button } from "@/components/ui/button";
@@ -15,12 +16,14 @@ import { getSetting, getWaTemplates } from "@/db/settings";
 import {
   GARANSI_SERVIS_HARI,
   NEXT_ACTIONS,
+  addSpecialPart,
   changeStatus,
   createGaransiClaim,
   warrantyCovers,
   diambilAt,
   payPiutang,
   removePart,
+  removeSpecialPart,
   reviseJasa,
   submitServicePrice,
   ticketJasa,
@@ -28,8 +31,9 @@ import {
   ticketTotal,
   updateTicketInfo,
   usePart,
+  type SpecialPartFate,
 } from "@/db/tickets";
-import type { CashMethod, Ticket } from "@/db/types";
+import type { CashMethod, PartUsed, Ticket } from "@/db/types";
 import { cn } from "@/lib/cn";
 import { daysSince, fmtDateTime, rp } from "@/lib/format";
 import { fillTemplate, waLink } from "@/lib/wa";
@@ -77,6 +81,13 @@ export function ServisDetailPage() {
   const [partId, setPartId] = useState("");
   const selectedPart = parts?.find((part) => part.id === partId);
   const [qty, setQty] = useState<number | null>(1);
+  const canBuy = can(user.role, "buyPart");
+  const [fromStock, setFromStock] = useState(!canBuy);
+  const [special, setSpecial] = useState(EMPTY_SPECIAL);
+  const [release, setRelease] = useState<PartUsed | null>(null);
+  const [fate, setFate] = useState<"kembali" | "stok" | null>(null);
+  const [fates, setFates] = useState<Record<string, SpecialPartFate>>({});
+  const [supplierMethod, setSupplierMethod] = useState<CashMethod>("tunai");
   const [cancelModal, setCancelModal] = useState<Ticket | null>(null);
   const [refundDp, setRefundDp] = useState(true);
   const [returnParts, setReturnParts] = useState<boolean | null>(null);
@@ -100,6 +111,8 @@ export function ServisDetailPage() {
   if (ticket === null) return <PageBody>Nota tidak ditemukan. <Link to="/app/servis" className="underline">Kembali ke daftar servis</Link></PageBody>;
 
   const total = ticketTotal(ticket);
+  const boughtParts = ticket.partsUsed.filter((p) => p.khusus);
+  const stockParts = ticket.partsUsed.filter((p) => !p.khusus);
   const sisa = ticketSisa(ticket);
   const done = ticket.status === "diambil" || ticket.status === "batal";
   const canRevise = ["konfirmasi", "dikerjakan", "selesai"].includes(ticket.status);
@@ -278,15 +291,15 @@ export function ServisDetailPage() {
                 </span>
               </Row>
               {ticket.partsUsed.map((p, i) => (
-                <Row key={i} label={`${p.qty}× ${p.nama}`}>
+                <Row key={p.id ?? i} label={p.khusus ? <>{p.qty}× {p.nama}<span className="block text-xs text-slate-500">Dibeli khusus{canBuy && `, harga beli ${rp(p.modal * p.qty)}`}</span></> : `${p.qty}× ${p.nama}`}>
                   <span className="flex items-center justify-end gap-2">
                     {covered && p.harga === 0 ? "Gratis" : rp(p.harga * p.qty)}
-                    {!done && (
+                    {!done && (!p.khusus || canBuy) && (
                       <button
-                        onClick={() => void doRemovePart(i)}
+                        onClick={() => { if (!p.khusus) return void doRemovePart(i); setFate(null); setSupplierMethod("tunai"); setRelease(p); }}
                         disabled={busy}
                         className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-500 hover:text-red-700 lg:size-auto lg:rounded-none lg:bg-transparent lg:text-slate-300 lg:hover:text-red-500"
-                        aria-label="Hapus part"
+                        aria-label={`Hapus ${p.nama} dari nota`}
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -352,12 +365,12 @@ export function ServisDetailPage() {
           <Card className="rounded-[1.5rem] border-transparent shadow-none lg:rounded-[22px] lg:border-slate-200/80">
             <CardHeader className="lg:px-6 lg:pt-5">
               <CardTitle>Sparepart dipakai</CardTitle>
-              <Button variant="secondary" size="sm" className="h-11 rounded-2xl px-4 lg:h-8 lg:rounded-xl lg:px-3" disabled={busy} onClick={() => setPartModal(true)}>
+              <Button variant="secondary" size="sm" className="h-11 rounded-2xl px-4 lg:h-8 lg:rounded-xl lg:px-3" disabled={busy} onClick={() => { setFromStock(!canBuy); setPartModal(true); }}>
                 <Plus /> Tambah
               </Button>
             </CardHeader>
             <CardContent className="pt-2 text-xs leading-relaxed text-slate-400 lg:px-6 lg:pb-5">
-              Stok berkurang otomatis dan biayanya masuk ke total nota.
+              {canBuy ? "Ambil dari stok, atau catat barang yang dibeli khusus untuk nota ini. Biayanya masuk ke total nota." : "Stok berkurang otomatis dan biayanya masuk ke total nota."}
             </CardContent>
           </Card>
         )}
@@ -398,6 +411,8 @@ export function ServisDetailPage() {
                 setNote("");
                 setRefundDp(true);
                 setReturnParts(null);
+                setFates({});
+                setSupplierMethod("tunai");
                 setMethod("tunai");
                 setCancelModal(ticket);
               }}
@@ -510,8 +525,33 @@ export function ServisDetailPage() {
       </Modal>
 
       {/* Modal tambah part */}
-      <Modal busy={busy} open={partModal} onClose={() => setPartModal(false)} title="Pakai Sparepart">
+      <Modal busy={busy} open={partModal} onClose={() => setPartModal(false)} title="Tambah sparepart">
         <div className="space-y-4">
+          {canBuy && (
+            <div role="group" aria-label="Asal sparepart" className="clay-well grid grid-cols-2 rounded-[18px] p-[5px]">
+              {([[false, "Beli khusus"], [true, "Dari stok"]] as const).map(([value, label]) => (
+                <button key={label} type="button" aria-pressed={fromStock === value} onClick={() => setFromStock(value)} className={cn("min-h-11 rounded-[13px] text-sm font-semibold", fromStock === value && "clay-puff")}>{label}</button>
+              ))}
+            </div>
+          )}
+          {!fromStock && <>
+            <SpecialPartFields value={special} onChange={setSpecial} free={covered} parts={parts} disabled={busy} onUseStock={(part) => { setPartId(part.id); setQty(special.qty); setFromStock(true); }} />
+            <Button size="lg" className="w-full" disabled={!completeSpecial(special) || busy} onClick={async () => {
+              const input = completeSpecial(special);
+              if (!ticket || !input || busy) return;
+              setBusy(true);
+              try {
+                await run(() => addSpecialPart(user, ticket, input), { pending: "Mencatat pembelian sparepart…", success: `${input.nama} masuk nota, kas keluar ${rp(input.beli * input.qty)}` });
+                setPartModal(false);
+                setSpecial(EMPTY_SPECIAL);
+              } catch {
+                // Keep the form so the purchase can be corrected and saved again.
+              } finally {
+                setBusy(false);
+              }
+            }}>Catat pembelian</Button>
+          </>}
+          {fromStock && <>
           <Field label="Sparepart" required>
             <Select value={partId} onChange={(e) => setPartId(e.target.value)}>
               <option value="">— pilih —</option>
@@ -553,7 +593,33 @@ export function ServisDetailPage() {
           >
             Tambahkan ke Nota
           </Button>
+          </>}
         </div>
+      </Modal>
+
+      {/* Barang khusus keluar dari nota */}
+      <Modal busy={busy} open={!!release} onClose={() => setRelease(null)} title={`Keluarkan ${release?.nama ?? "sparepart"}`}>
+        {release && <div className="space-y-4">
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm text-slate-600">Barang ini sudah dibeli {rp(release.modal * release.qty)}. Sekarang diapakan?</legend>
+            {([["kembali", "Dikembalikan ke penjual atau salah catat", "Uangnya kembali ke kas"], ["stok", "Disimpan di stok", `Stok bertambah ${release.qty} pcs, kas tidak berubah`]] as const).map(([value, label, hint]) => (
+              <label key={value} className="clay-well flex cursor-pointer items-start gap-3 rounded-2xl p-4 text-sm"><input type="radio" name="release-part" className="mt-1" checked={fate === value} onChange={() => setFate(value)} /><span><b className="block font-semibold">{label}</b><span className="text-slate-500">{hint}</span></span></label>
+            ))}
+          </fieldset>
+          {fate === "kembali" && release.modal > 0 && <div><p className="mb-1.5 text-sm font-medium">Uang diterima lewat</p><MethodPicker value={supplierMethod} onChange={setSupplierMethod} /></div>}
+          <Button size="lg" className="w-full" disabled={!fate || busy} onClick={async () => {
+            if (!ticket || !fate || busy) return;
+            setBusy(true);
+            try {
+              await run(() => removeSpecialPart(user, ticket, release.id!, fate, supplierMethod), { pending: "Mengeluarkan sparepart dari nota…", success: fate === "stok" ? `${release.nama} masuk ke stok` : `${release.nama} dikembalikan, kas diperbarui` });
+              setRelease(null);
+            } catch {
+              // The action hook displays the failure; the choice stays open.
+            } finally {
+              setBusy(false);
+            }
+          }}>Keluarkan dari nota</Button>
+        </div>}
       </Modal>
 
       {/* Modal batal */}
@@ -566,11 +632,28 @@ export function ServisDetailPage() {
               placeholder="Pelanggan tidak setuju harga / minta unit kembali…"
             />
           </Field>
-          {ticket.partsUsed.length > 0 && (
+          {boughtParts.length > 0 && (
+            <fieldset className="space-y-3 rounded-2xl bg-accent-50 p-4">
+              <legend className="sr-only">Sparepart yang dibeli khusus</legend>
+              <p className="text-sm font-semibold">Barang yang sudah dibeli diapakan?</p>
+              {boughtParts.map((p) => (
+                <Field key={p.id} label={`${p.qty}× ${p.nama}, ${rp(p.modal * p.qty)}`} required>
+                  <Select value={fates[p.id!] ?? ""} onChange={(e) => setFates({ ...fates, [p.id!]: e.target.value as SpecialPartFate })}>
+                    <option value="" disabled>Pilih</option>
+                    <option value="kembali">Dikembalikan ke penjual, uang kembali ke kas</option>
+                    <option value="stok">Disimpan di stok</option>
+                    <option value="hangus">Hangus, jadi biaya toko</option>
+                  </Select>
+                </Field>
+              ))}
+              {boughtParts.some((p) => fates[p.id!] === "kembali" && p.modal > 0) && <div><p className="mb-1.5 text-sm font-medium">Uang dari penjual diterima lewat</p><MethodPicker value={supplierMethod} onChange={setSupplierMethod} /></div>}
+            </fieldset>
+          )}
+          {stockParts.length > 0 && (
             <fieldset className="space-y-2 rounded-xl bg-accent-50 p-4">
               <legend className="sr-only">Sparepart pada nota</legend>
-              <p className="text-sm font-semibold">Sparepart di nota ini diapakan?</p>
-              <p className="text-xs text-slate-600 [overflow-wrap:anywhere]">{ticket.partsUsed.map((p) => `${p.qty}× ${p.nama}`).join(", ")}</p>
+              <p className="text-sm font-semibold">Sparepart dari stok diapakan?</p>
+              <p className="text-xs text-slate-600 [overflow-wrap:anywhere]">{stockParts.map((p) => `${p.qty}× ${p.nama}`).join(", ")}</p>
               {(
                 [
                   [true, "Masih utuh, kembalikan ke stok"],
@@ -611,7 +694,7 @@ export function ServisDetailPage() {
             variant="destructive"
             size="lg"
             className="w-full"
-            disabled={!note.trim() || (ticket.partsUsed.length > 0 && returnParts === null) || busy}
+            disabled={!note.trim() || (stockParts.length > 0 && returnParts === null) || boughtParts.some((p) => !fates[p.id!]) || busy}
             onClick={async () => {
               if (!ticket || busy) return;
               setBusy(true);
@@ -621,6 +704,8 @@ export function ServisDetailPage() {
                   refundDp: ticket.dp > 0 ? refundDp : undefined,
                   method,
                   returnParts: returnParts ?? undefined,
+                  khusus: fates,
+                  khususMethod: supplierMethod,
                 }), {
                   pending: "Membatalkan servis…",
                   success: "Servis dibatalkan",

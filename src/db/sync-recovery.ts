@@ -16,7 +16,9 @@ const identity = (part: PartUsed) => part.id ?? JSON.stringify([part.partId, par
 function returnedParts(rows: OutboxEntry[], partId: string): PartUsed[] {
   return rows.filter((row) => row.table === "tickets" && row.before && row.payload).flatMap((row) => {
     const kept = new Set((row.payload as unknown as Ticket).partsUsed.map(identity));
-    return (row.before as unknown as Ticket).partsUsed.filter((part) => part.partId === partId && !kept.has(identity(part)));
+    // Barang khusus yang masuk stok menyebut tujuannya di riwayat nota.
+    const moved = new Set((row.payload as unknown as Ticket).history.flatMap((event) => event.masukStok ?? []).filter((x) => x.partId === partId).map((x) => x.id));
+    return (row.before as unknown as Ticket).partsUsed.filter((part) => (part.khusus ? moved.has(part.id!) : part.partId === partId) && !kept.has(identity(part)));
   });
 }
 

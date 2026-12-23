@@ -53,6 +53,7 @@ Selesaikan pekerjaan ini pada salinan/staging terlebih dahulu. Koordinasikan jed
    - [202610210002_purchase_corrections.sql](/Users/mac/Workspace/lumen-service/supabase/migrations/202610210002_purchase_corrections.sql)
    - [202610220001_review_business_integrity.sql](/Users/mac/Workspace/lumen-service/supabase/migrations/202610220001_review_business_integrity.sql)
    - [202612230001_v1_1_stock_integrity.sql](../supabase/migrations/202612230001_v1_1_stock_integrity.sql)
+   - [202612230002_v1_1_special_parts.sql](../supabase/migrations/202612230002_v1_1_special_parts.sql)
 
 3. Deploy versi baru fungsi `auth` dan `public`, lalu frontend dari build yang sama. Versi frontend lama tidak kompatibel dengan akses tabel yang kini ditutup. Jika server belum diperbarui, frontend baru menampilkan error dan mempertahankan antrean.
 4. Minta staf login ulang. PIN lama dipertahankan di penyimpanan privat server; hash SHA-256 lama di-upgrade saat login berhasil. Profil yang ditarik ke perangkat tidak lagi berisi hash PIN/recovery staf lain.
@@ -67,6 +68,8 @@ Migrasi `202610210001_preflight_integrity.sql` menambahkan perlindungan IMEI sto
 Koreksi pembelian langsung oleh Owner/HO memerlukan migrasi `202610210002_purchase_corrections.sql` sebelum frontend baru dipasang. Migrasi mempertahankan data lama, menambahkan validasi transaksi pembelian lengkap, serta membatasi pengecualian hak koreksi HO hanya pada stok dan jurnal pembelian yang tertaut. Frontend baru menyimpan snapshot jumlah dan modal saat pembelian; klien lama yang mengubah modal sendiri atau melakukan restok tanpa snapshot ketika modal berubah perlu diperbarui. Jangan menerapkan koreksi pada data production sebelum migrasi dan frontend yang cocok siap. Lihat [PURCHASE_CORRECTIONS.md](PURCHASE_CORRECTIONS.md).
 
 Rilis hasil review 22 Oktober memerlukan migrasi `202610220001_review_business_integrity.sql` **sebelum frontend yang menyertainya**. Uji keduanya pada staging terlebih dahulu. Migrasi memvalidasi koreksi modal unit, pemulihan stok/modal saat penjualan part dibatalkan, dan larangan mengubah kas yang sudah ditutup. Klien lama yang mengirim koreksi nominal pembelian unit tanpa perubahan modal unit akan ditolak; perbarui semua perangkat. Migrasi tidak menulis ulang transaksi historis atau memperbaiki selisih lama secara otomatis. Lihat [REVIEW_FIXES_20261022.md](REVIEW_FIXES_20261022.md).
+
+Fitur sparepart "Beli khusus" memerlukan migrasi `202612230002_v1_1_special_parts.sql`, dijalankan setelah `202612230001` dan **sebelum frontend yang menyertainya**. Migrasi hanya mengganti definisi fungsi, tidak mengubah data, dan aman dijalankan ulang. Tanpa migrasi ini, pembelian khusus ditolak server.
 
 Rilis v1.1 memerlukan migrasi `202612230001_v1_1_stock_integrity.sql` **sebelum frontend yang menyertainya**. Migrasi hanya mengganti dua fungsi server dan tidak mengubah data. Frontend lama tetap diterima server baru; frontend baru di server lama dapat ditolak saat melepas sparepart dari nota atau mengoreksi pembelian. Lihat [V1_1_STOCK_REVIEW.md](V1_1_STOCK_REVIEW.md).
 

@@ -10,7 +10,7 @@ import { Field, Input, RpInput, Select, Textarea } from "@/components/ui/field";
 import { EmptyState, Row } from "@/components/ui/misc";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
-import { CASH_CATEGORY_LABEL, closeCash, expectedCash, expectedCashToday, methodOf, openPreviousDay, recordManualCash, requestCorrection, sumCash } from "@/db/cash";
+import { CASH_CATEGORY_LABEL, cashLabel, closeCash, expectedCash, expectedCashToday, methodOf, openPreviousDay, recordManualCash, requestCorrection, sumCash } from "@/db/cash";
 import { db } from "@/db/db";
 import type { CashCategory, CashEntry, CashMethod } from "@/db/types";
 import { cn } from "@/lib/cn";
@@ -162,11 +162,11 @@ export function KasPage() {
               <div className="min-w-0 flex-1">
                 <CashDescription entry={e} part={e.refType === "part" ? partsById.get(e.refId ?? "") : undefined} />
                 <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-relaxed text-slate-400 lg:text-xs">
-                  {fmtTime(e.at)} · {CASH_CATEGORY_LABEL[e.category]} · {e.byName}
+                  {fmtTime(e.at)} · {cashLabel(e)} · {e.byName}
                   <span className="lg:hidden"><MethodTag method={methodOf(e)} /></span>
                   {e.voided === 1 && " · DIBATALKAN"}
                 </p>
-                {pendingIds.has(e.id) && <p className="mt-2 text-xs font-medium text-accent-800">{e.category === "restok_part" ? "Ada pengajuan koreksi lama yang belum diterapkan" : "Koreksi menunggu persetujuan"}</p>}
+                {pendingIds.has(e.id) && <p className="mt-2 text-xs font-medium text-accent-800">{e.category === "restok_part" && !e.meta?.khusus ? "Ada pengajuan koreksi lama yang belum diterapkan" : "Koreksi menunggu persetujuan"}</p>}
                 <p className={cn("mt-3 text-base font-bold tabular-nums lg:hidden", e.type === "in" ? "text-brand-700" : "text-slate-600", e.voided === 1 && "line-through")}>{e.type === "in" ? "+" : "−"}{rp(e.amount)}</p>
               </div>
               <div className="hidden lg:block"><MethodTag method={methodOf(e)} /></div>
@@ -186,6 +186,7 @@ export function KasPage() {
                 <button
                   onClick={() => {
                     if (e.meta?.purchaseRefundFor) toast("Pengembalian supplier yang sudah dicatat memerlukan rekonsiliasi jika nominalnya salah.", "info");
+                    else if (e.meta?.khususRefund) toast("Pengembalian ini mengikuti harga beli sparepart di notanya, jadi tidak dapat dikoreksi sendiri.", "info");
                     else if (e.category === "restok_part" && e.type === "out" && e.refType === "part") setPurchaseEntry(e);
                     else setKorEntry(e);
                   }}

@@ -28,6 +28,11 @@ export async function simulate(seed: number, { days = 3, rounds = 4, actions = 1
   await pg.exec(`create schema test; create table test.moves(tx bigint,part uuid,stok0 bigint,stok1 bigint,modal0 bigint,modal1 bigint); create table test.counts(tx bigint);
     create function test.move() returns trigger language plpgsql security definer as $$begin insert into test.moves values(txid_current(),new.id,coalesce(old.stok,0),new.stok,coalesce(old.harga_modal,0),new.harga_modal); return new; end$$;
     create trigger move after insert or update on public.parts for each row execute function test.move();
+    create table test.gifts(part text,qty int);
+    create function test.gift() returns trigger language plpgsql security definer as $$begin
+      insert into test.gifts select m->>'partId',(p->>'qty')::int from jsonb_array_elements(old.parts_used) p, jsonb_array_elements(new.history) h, jsonb_array_elements(coalesce(h->'masukStok','[]')) m
+        where p ? 'khusus' and m->>'id'=p->>'id' and not exists(select 1 from jsonb_array_elements(new.parts_used) q where q->>'id'=p->>'id'); return new; end$$;
+    create trigger gift after update on public.tickets for each row execute function test.gift();
     create function test.count() returns trigger language plpgsql security definer as $$begin if new.action='opname' then insert into test.counts values(txid_current()); end if; return new; end$$;
     create trigger counted after insert on public.audit_log for each row execute function test.count();`);
 
@@ -159,18 +164,24 @@ async function verify(pg: PGlite, rpc: (a: string, f: string, x: Record<string, 
       coalesce((select sum((meta->'purchase'->>'qty')::int) from cash_entries where ref_id=p.id and category='restok_part' and type='out'),0)
       -coalesce((select sum((meta->>'qty')::int) from cash_entries where ref_id=p.id and category='jual_aksesoris' and not voided),0)
       -coalesce((select sum((x->>'qty')::int) from tickets t cross join lateral jsonb_array_elements(t.parts_used) x where x->>'partId'=p.id::text),0)
+      +coalesce((select sum(qty) from test.gifts g where g.part=p.id::text),0)
       +coalesce((select sum(stok1-stok0) from test.moves m where m.part=p.id and m.tx in (select tx from test.counts)),0))::int want from parts p`))
     check(p.stok === p.want && p.stok >= 0, `stok ${p.nama}: ${p.stok}, seharusnya ${p.want}`);
   // Service: what was billed equals what was paid plus what is still owed.
   for (const t of await rows<{ no_nota: string; status: string; total: number; paid: number; dp: number; dps: number; piutang: number }>(`select no_nota,status,dp::float8,coalesce(piutang,0)::float8 piutang,
       (case when harga_final then biaya_jasa else estimasi end+coalesce((select sum((x->>'harga')::bigint*(x->>'qty')::int) from jsonb_array_elements(parts_used) x),0))::float8 total,
-      coalesce((select sum(case when type='in' then amount else -amount end) from cash_entries where ref_id=t.id and not voided),0)::float8 paid,
+      coalesce((select sum(case when type='in' then amount else -amount end) from cash_entries where ref_id=t.id and category='servis' and not voided),0)::float8 paid,
       coalesce((select sum(amount) from cash_entries where ref_id=t.id and not voided and meta->>'paymentKind'='dp'),0)::float8 dps from tickets t`)) {
     check(t.dp === t.dps, `nota ${t.no_nota}: DP ${t.dp}, kas DP ${t.dps}`);
     if (t.status === "diambil") check(t.piutang === Math.max(0, t.total - t.paid), `nota ${t.no_nota}: total ${t.total}, dibayar ${t.paid}, piutang ${t.piutang}`);
     else check(t.piutang === 0, `nota ${t.no_nota} ${t.status} masih berpiutang`);
     check(t.paid >= 0, `nota ${t.no_nota}: kas neto minus`);
   }
+  // Goods bought for one ticket: their cost is exactly what the till paid, and
+  // whatever left the ticket is matched by money back or by stock.
+  for (const x of await rows<{ no_nota: string; cost: number; paid: number }>(`select no_nota,(x->>'modal')::float8*(x->>'qty')::int cost,(select coalesce(sum(case when voided then 0 else amount end),-1) from cash_entries where meta->>'khusus'=x->>'id')::float8 paid from tickets t cross join lateral jsonb_array_elements(t.parts_used) x where x ? 'khusus'`)) check(x.cost === x.paid, `nota ${x.no_nota}: modal khusus ${x.cost}, kas ${x.paid}`);
+  const [specials] = await rows<{ bought: number; held: number; back: number; moved: number }>(`select (select count(*) from cash_entries where meta->>'khusus' is not null)::int bought,(select count(*) from tickets t cross join lateral jsonb_array_elements(t.parts_used) x where x ? 'khusus')::int held,(select count(*) from cash_entries where meta->>'khususRefund' is not null)::int back,(select count(*) from test.gifts)::int moved`);
+  check(specials.bought >= specials.held + specials.back + specials.moved, `barang khusus tidak seimbang ${JSON.stringify(specials)}`);
   // Every simulated claim falls inside the warranty, so its parts are free.
   for (const t of await rows<{ no_nota: string; harga: number }>("select no_nota,(x->>'harga')::float8 harga from tickets t cross join lateral jsonb_array_elements(t.parts_used) x where garansi_dari is not null")) check(t.harga === 0, `klaim garansi ${t.no_nota} menagih part ${t.harga}`);
   // Phones: one purchase each; sold exactly when sales exceed returns by one.

@@ -20,6 +20,9 @@ export const CASH_CATEGORY_LABEL: Record<CashCategory, string> = {
   lainnya: "Lainnya",
 };
 
+/** Pembelian untuk satu nota bukan restok, walau kategorinya sama. */
+export const cashLabel = (entry: Pick<CashEntry, "category" | "meta">) => entry.meta?.khusus || entry.meta?.khususRefund ? "Beli khusus" : CASH_CATEGORY_LABEL[entry.category];
+
 export async function addCash(
   user: Pick<User, "id" | "name">,
   entry: Omit<
@@ -84,6 +87,12 @@ async function validateUnitCorrection(entry: CashEntry, after: { amount: number;
   const owner = entry.refId ? entry.refType === "ticket" ? await db.tickets.get(entry.refId) : entry.refType === "unit" ? await db.units.get(entry.refId) : true : true;
   if (!owner) throw new Error("Nota atau unit transaksi ini belum selesai diunduh. Tunggu sinkronisasi, lalu coba lagi.");
   if (entry.category === "restok_part" && (entry.meta?.purchase || entry.meta?.purchaseRefundFor)) throw new Error("Gunakan Koreksi Pembelian agar stok, modal, dan kas diperbarui bersama");
+  if (entry.meta?.khususRefund) throw new Error("Pengembalian sparepart khusus mengikuti harga belinya, jadi tidak dapat dikoreksi sendiri.");
+  if (entry.meta?.khusus) {
+    const used = (await db.tickets.get(entry.refId!))?.partsUsed.find((part) => part.id === entry.meta!.khusus);
+    if (!used) throw new Error("Sparepart ini sudah dikembalikan atau masuk stok, jadi harga belinya tidak dapat diubah lagi.");
+    if (!after.voided && after.amount % used.qty !== 0) throw new Error(`Total pembelian harus habis dibagi ${used.qty} pcs`);
+  }
   if (entry.category === "jual_unit" && after.voided) throw new Error("Pembatalan penjualan unit harus melalui Retur Unit");
   if (entry.category === "retur_unit" && after.voided) throw new Error("Jurnal retur unit tidak dapat dibatalkan karena unit sudah kembali ke stok. Koreksi nominal refund bila diperlukan.");
   if (entry.category === "retur_unit" && after.amount > entry.amount) {
@@ -124,7 +133,7 @@ async function applyCorrection(entry: CashEntry, after: { amount: number; note: 
       const net = entries.reduce((s, c) => s + (c.type === "in" ? c.amount : -c.amount), 0);
       if (net < 0) throw new Error("Koreksi ini membuat refund lebih besar dari uang yang diterima pada nota. Koreksi refund-nya terlebih dahulu.");
       const dp = entries.filter((c) => c.type === "in" && (c.meta?.paymentKind ? c.meta.paymentKind === "dp" : c.note.startsWith("DP servis "))).reduce((s, c) => s + c.amount, 0);
-      await db.tickets.update(ticket.id, { dp, ...(ticket.status === "diambil" ? { piutang: Math.max(0, ticketTotal(ticket) - net) } : {}), updatedAt: Date.now() });
+      await db.tickets.update(ticket.id, { dp, ...(entry.meta?.khusus ? { partsUsed: ticket.partsUsed.map((part) => part.id === entry.meta!.khusus ? { ...part, modal: (after.voided ? 0 : after.amount) / part.qty } : part) } : {}), ...(ticket.status === "diambil" ? { piutang: Math.max(0, ticketTotal(ticket) - net) } : {}), updatedAt: Date.now() });
     }
   }
   if (entry.category === "jual_unit" && entry.refId) {

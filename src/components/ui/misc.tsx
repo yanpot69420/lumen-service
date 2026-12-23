@@ -64,7 +64,7 @@ export function Row({
   children,
   strong,
 }: {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
   strong?: boolean;
 }) {
