@@ -20,6 +20,14 @@ import { useEffect, useState } from "react";
 
 const MANUAL_IN: CashCategory[] = ["modal_masuk", "lainnya"];
 const MANUAL_OUT: CashCategory[] = ["operasional", "prive", "lainnya"];
+// Laba dipakai untuk bagi hasil, jadi pengaruh tiap kategori harus jelas saat memilih.
+const MANUAL_HINT: Record<string, string> = {
+  "out:operasional": "Mengurangi laba. Untuk semua biaya toko: listrik, sewa, gaji, alat, transport, konsumsi.",
+  "out:prive": "Tidak mengurangi laba. Untuk uang yang diambil pemilik.",
+  "out:lainnya": "Tidak mengurangi laba. Hanya untuk uang yang bukan biaya: setor ke bank, talangan, atau uang yang dipinjamkan. Jika ini biaya toko, pilih Operasional.",
+  "in:modal_masuk": "Tidak menambah laba. Untuk tambahan modal dari pemilik.",
+  "in:lainnya": "Tidak menambah laba. Untuk uang yang bukan hasil penjualan: tarik dari bank, pengembalian talangan, atau pinjaman.",
+};
 
 export function KasPage() {
   const user = useUser();
@@ -249,6 +257,7 @@ function AddCashSheet({ open, onClose }: { open: boolean; onClose: () => void; }
               </option>
             ))}
           </Select>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">{MANUAL_HINT[`${type}:${category}`]}</p>
         </Field>
         <Field label="Nominal" required>
           <RpInput value={amount} onChange={setAmount} />

@@ -1,6 +1,19 @@
 -- v1.1: keep one stock mistake from blocking or distorting later records.
 -- Redefines functions only; no business row is changed. Safe to run once more.
 begin;
+-- A claim made within seven days of collection covers its parts. The date of
+-- the claim counts, so a long repair queue never costs the customer that right.
+create or replace function private.warranty_covers(claim jsonb) returns boolean
+language sql stable set search_path='' as $$
+  select coalesce((
+    select floor((extract(epoch from (claim->>'created_at')::timestamptz)*1000-(
+      select (h->>'at')::numeric from jsonb_array_elements(source.history) with ordinality x(h,n) where h->>'status'='diambil' order by n desc limit 1
+    ))/86400000)<=7
+    from public.tickets source where source.id=(claim->>'garansi_dari')::uuid
+  ),false);
+$$;
+revoke all on function private.warranty_covers(jsonb) from public,anon,authenticated;
+
 create or replace function private.visible_row(t text,r jsonb,staff_role text) returns jsonb
 language plpgsql immutable set search_path='' as $$
 begin
@@ -236,7 +249,7 @@ begin
           where (item->>'id' is not null and x->>'id'=item->>'id') or (item->>'id' is null and x-'modal'=item-'modal') limit 1;
         if original is not null and original-'modal' is distinct from item-'modal' then raise exception 'Part terpakai harus dibatalkan lalu ditambahkan kembali'; end if;
         item:=item||jsonb_build_object('modal',coalesce(original->'modal',part->'harga_modal'));
-        if original is null and u.role not in ('owner','headops') and item->'harga'<>part->'harga_jual' then raise exception 'Harga part berbeda dari stok'; end if;
+        if original is null and u.role not in ('owner','headops') and item->'harga'<>part->'harga_jual' and not ((item->>'harga')::bigint=0 and private.warranty_covers(r)) then raise exception 'Harga part berbeda dari stok'; end if;
         parts:=parts||jsonb_build_array(item);
       end loop;
       r:=r||jsonb_build_object('parts_used',parts);

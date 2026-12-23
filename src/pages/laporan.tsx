@@ -100,6 +100,7 @@ export function LaporanPage() {
             <Row label="Prive (di luar laba)">{rp(r.prive)}</Row>
             {r.lainnyaIn > 0 && <Row label="Kas masuk “Lainnya” (di luar laba)">{rp(r.lainnyaIn)}</Row>}
             {r.lainnyaOut > 0 && <Row label="Kas keluar “Lainnya” (di luar laba)">{rp(r.lainnyaOut)}</Row>}
+            {r.lainnyaOut > 0 && <p className="mt-2 rounded-xl bg-accent-50 p-3 text-xs leading-relaxed text-accent-900">Periksa kas keluar “Lainnya” sebelum bagi hasil. Jika ada yang sebenarnya biaya toko, laba di atas terlalu tinggi.</p>}
           </CardContent>
         </Card>
 

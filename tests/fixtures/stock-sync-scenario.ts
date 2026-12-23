@@ -57,7 +57,7 @@ const { db } = await import("@/db/db");
 const { adjustPart, restockPart, savePart, sellPart } = await import("@/db/parts");
 const { correctPurchase, purchaseContext } = await import("@/db/purchases");
 const { closeCash, expectedCashToday, requestCorrection } = await import("@/db/cash");
-const { changeStatus, createTicket, payPiutang, removePart, usePart } = await import("@/db/tickets");
+const { changeStatus, createGaransiClaim, createTicket, payPiutang, removePart, usePart } = await import("@/db/tickets");
 const { confirmRejectedCount, discardRejected, getSyncStatus, pullCore, startSync, stopSync, syncNow } = await import("@/db/sync");
 await db.open();
 const item = (nama: string, stok = 10): Omit<Part, "id"> => ({ nama, brand: "Samsung", kategori: "sparepart", stok, hargaModal: 100_000, hargaJual: 200_000, minStok: 1 });
@@ -236,6 +236,23 @@ const alone = await rpc(owner.id, "apply_changes", { p_batch_id: crypto.randomUU
   { table: "corrections", key: correctionId, expected_version: 0, row: { id: correctionId, at: new Date().toISOString(), entity: "cash", entity_id: settled.id, reason: "Salah", before_data: { amount: stored.amount, note: stored.note, voided: 0 }, after_data: { amount: 1_000, note: stored.note, voided: 0 }, requested_by: owner.id, requested_by_name: "owner", status: "approved", decided_by: owner.id, decided_by_name: "owner", decided_at: new Date().toISOString() } },
 ] });
 assert.match(alone.error?.message ?? "", /menyertakan notanya/);
+
+// 9b-3. Part klaim garansi: server menerima harga 0 hanya selama garansi berlaku.
+const claim = await createGaransiClaim(cashier, await fresh(debt), "Kambuh");
+await usePart(cashier, claim, ic, 1);
+await clean("part garansi gratis diterima server");
+assert.equal((await pg.query<{ h: number }>("select (parts_used->0->>'harga')::int h from tickets where id=$1", [claim.id])).rows[0].h, 0);
+const covers = async (days: number) => (await pg.query<{ v: boolean }>("select private.warranty_covers(jsonb_build_object('garansi_dari',$1::text,'created_at',to_timestamp($2::float8/1000))) v", [debt.id, (await fresh(debt)).history.at(-1)!.at + days * 86_400_000])).rows[0].v;
+assert.deepEqual([await covers(0), await covers(7.99), await covers(8)], [true, true, false]);
+const forged = await createTicket(cashier, { ...input, customerName: "Biasa", phone: "" }, [new Blob(["x"])]);
+await usePart(cashier, forged, ic, 1);
+await db.outbox.where("table").equals("tickets").and((row) => row.key === forged.id).modify((row) => { for (const item of (row.payload?.partsUsed ?? []) as { harga: number }[]) item.harga = 0; });
+await syncNow();
+assert.match(getSyncStatus().rejected[0]?.message ?? "", /Harga part berbeda/, "nota biasa tidak boleh memakai harga garansi");
+const wrongPrice = getSyncStatus().rejected[0].batchId;
+stopSync(); account = ops.id; await pullCore(ops.id); startSync(ops.id); await syncNow();
+await discardRejected(ops, wrongPrice, "Uji harga"); await clean("harga palsu dibatalkan");
+stopSync(); account = cashier.id; startSync(cashier.id); await syncNow();
 
 // 9c. Kasir harus tahu kas ditutup, tanpa mengetahui isi laci.
 stopSync(); account = ops.id; await pullCore(ops.id); startSync(ops.id); await syncNow();

@@ -171,6 +171,8 @@ async function verify(pg: PGlite, rpc: (a: string, f: string, x: Record<string, 
     else check(t.piutang === 0, `nota ${t.no_nota} ${t.status} masih berpiutang`);
     check(t.paid >= 0, `nota ${t.no_nota}: kas neto minus`);
   }
+  // Every simulated claim falls inside the warranty, so its parts are free.
+  for (const t of await rows<{ no_nota: string; harga: number }>("select no_nota,(x->>'harga')::float8 harga from tickets t cross join lateral jsonb_array_elements(t.parts_used) x where garansi_dari is not null")) check(t.harga === 0, `klaim garansi ${t.no_nota} menagih part ${t.harga}`);
   // Phones: one purchase each; sold exactly when sales exceed returns by one.
   for (const u of await rows<{ kode: string; status: string; beli: number; modal: number; jual: number; retur: number; sold: number; last: number }>(`select kode,status,harga_beli::float8 modal,sold_price::float8 sold,
       (select sum(amount) from cash_entries where ref_id=u.id and category='beli_unit' and not voided)::float8 beli,(select count(*) from cash_entries where ref_id=u.id and category='jual_unit' and not voided)::int jual,(select count(*) from cash_entries where ref_id=u.id and category='retur_unit')::int retur,

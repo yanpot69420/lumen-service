@@ -21,6 +21,21 @@ export function diambilAt(t: Ticket): number | undefined {
   return undefined;
 }
 
+/** Garansi dinilai pada saat klaim dibuat, bukan saat part dipasang: antrean
+ * pengerjaan yang lama tidak boleh membuat pelanggan kehilangan haknya. */
+export function warrantyCovers(source: Ticket, claimedAt: number): boolean {
+  const collected = diambilAt(source);
+  return collected !== undefined && Math.floor((claimedAt - collected) / 86_400_000) <= GARANSI_SERVIS_HARI;
+}
+
+/** Harga part untuk pelanggan: gratis pada klaim yang masih bergaransi. */
+export async function partPriceFor(ticket: Ticket, hargaJual: number): Promise<number> {
+  if (!ticket.garansiDari) return hargaJual;
+  const source = await db.tickets.get(ticket.garansiDari);
+  if (!source) throw new Error("Nota asal garansi belum selesai diunduh. Tunggu sinkronisasi, lalu coba lagi.");
+  return warrantyCovers(source, ticket.createdAt) ? 0 : hargaJual;
+}
+
 // Compare the bill the operator actually reviewed, excluding sync metadata.
 // A newer price/part edit must not silently become an unexpected receivable.
 function billingSnapshot(ticket: Ticket) {
@@ -444,13 +459,15 @@ export async function usePart(
       const part = await db.parts.get(partId);
       if (!part) throw new Error("Sparepart tidak ditemukan");
       if (part.stok < qty) throw new Error(`Stok ${part.nama} tinggal ${part.stok}`);
+      const harga = await partPriceFor(ticket, part.hargaJual);
+      const free = harga === 0 && !!ticket.garansiDari;
       await db.parts.update(partId, { stok: part.stok - qty });
       const used: PartUsed = {
         id: uid(),
         partId,
         nama: part.nama,
         qty,
-        harga: part.hargaJual,
+        harga,
         modal: part.hargaModal,
       };
       await db.tickets.update(ticket.id, {
@@ -462,7 +479,7 @@ export async function usePart(
         "part",
         "servis",
         ticket.id,
-        `${ticket.noNota}: pakai ${qty}× ${part.nama}`,
+        `${ticket.noNota}: pakai ${qty}× ${part.nama}${free ? " (gratis, garansi)" : ""}`,
       );
     });
   });

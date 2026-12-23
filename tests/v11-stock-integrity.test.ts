@@ -4,7 +4,7 @@ import { closeCash, decideCorrection, expectedCash, expectedCashToday, openPrevi
 import { computeMonthlyReport } from "@/db/money";
 import { adjustPart, restockPart, savePart, sellPart } from "@/db/parts";
 import { correctPurchase, purchaseContext } from "@/db/purchases";
-import { changeStatus, createTicket, removePart, updateTicketInfo, usePart } from "@/db/tickets";
+import { changeStatus, createGaransiClaim, createTicket, ticketTotal, removePart, updateTicketInfo, usePart } from "@/db/tickets";
 import { undoServiceChange, withServiceUndo } from "@/db/undo";
 import { buyUnit, returUnit, sellUnit } from "@/db/units";
 import { dayKey, monthKey } from "@/lib/format";
@@ -136,6 +136,34 @@ test("technicians cannot change a ticket after the customer collected it", async
   const technician: User = { ...owner, id: "v11-tech", name: "Teknisi", username: "tech", role: "teknisi" }; await db.users.add(technician);
   const ticket = await intake(); await changeStatus(owner, ticket, "batal", { note: "Batal" });
   await expect(updateTicketInfo(technician, await fresh(ticket), { ...ticket, model: "B1" })).rejects.toThrow("sudah ditutup");
+});
+
+test("parts on a valid warranty claim are free for the customer but still cost the shop", async () => {
+  const id = await savePart(owner, item);
+  const finish = async (ticket: Ticket) => { for (const next of ["dicek", "konfirmasi", "dikerjakan", "selesai", "diambil"] as const) await changeStatus(owner, await fresh(ticket), next, next === "konfirmasi" ? { biayaJasa: 0 } : {}); };
+  const collected = async (daysAgo: number) => {
+    const ticket = await intake(); await finish(ticket);
+    const row = await fresh(ticket); const at = Date.now() - daysAgo * 86_400_000;
+    await db.tickets.update(ticket.id, { history: row.history.map((event) => ({ ...event, at })) });
+    return fresh(ticket);
+  };
+  const claim = await createGaransiClaim(owner, await collected(7), "Kambuh");
+  await usePart(owner, claim, id, 1);
+  expect((await fresh(claim)).partsUsed[0]).toMatchObject({ harga: 0, modal: 100_000 });
+  expect(ticketTotal(await fresh(claim))).toBe(0);
+  // Waiting in the queue past the deadline does not end the customer's right.
+  const waited = await createGaransiClaim(owner, await collected(5), "Kambuh");
+  await db.tickets.update((await fresh(waited)).garansiDari!, { history: (await db.tickets.get(waited.garansiDari!))!.history.map((event) => ({ ...event, at: event.at - 20 * 86_400_000 })) });
+  await db.tickets.update(waited.id, { createdAt: waited.createdAt - 20 * 86_400_000 });
+  await usePart(owner, await fresh(waited), id, 1);
+  expect((await fresh(waited)).partsUsed[0].harga).toBe(0);
+  const late = await createGaransiClaim(owner, await collected(8), "Kambuh");
+  await usePart(owner, late, id, 1);
+  expect((await fresh(late)).partsUsed[0].harga).toBe(200_000);
+  await finish(claim);
+  expect((await part(id)).stok).toBe(7);
+  expect((await db.cash.where("refId").equals(claim.id).count())).toBe(0);
+  expect(computeMonthlyReport(await db.cash.toArray(), [await fresh(claim)], monthKey())).toMatchObject({ partModal: 100_000, laba: -100_000 });
 });
 
 test("four devices and roles trading at random always agree on stock, cash, debts and profit", async () => {

@@ -54,13 +54,18 @@ Berlaku bila barang belum dijual, dipakai, atau direstok lagi, dan kas hari pemb
 
 Jika barang sudah bergerak atau kas sudah ditutup, jumlah dapat dibetulkan lewat Penyesuaian, tetapi modalnya memerlukan rekonsiliasi terpisah.
 
-## Belum diubah — memerlukan keputusan pemilik
+## Keputusan pemilik (23 Desember 2026)
 
-- **Stok lama saat mulai memakai aplikasi.** Tambah Item dengan modal selalu membuat kas keluar, termasuk barang yang dibeli sebelum aplikasi dipakai.
-- **Sparepart pada klaim garansi.** Form menyebut biaya Rp0, tetapi part yang ditambahkan ditagihkan ke pelanggan sebesar harga jual.
-- **Kehilangan stok.** Penyesuaian turun (rusak/hilang) tidak mengurangi laba.
-- **Kas "Lainnya".** Tidak memengaruhi laba.
-- **Sinkronisasi penuh.** Setiap siklus masih mengambil seluruh tabel. v1.1 menghindari penulisan ulang data yang sama, tetapi pengambilan bertahap memerlukan perubahan server tersendiri.
+| Aturan | Keputusan | Penerapan |
+| --- | --- | --- |
+| Barang yang dibeli sebelum memakai aplikasi | Tetap memotong kas | Tidak ada perubahan. Catat Modal Masuk sebesar nilainya agar saldo laci tidak minus |
+| Sparepart klaim garansi | Gratis selama garansi berlaku | Harga part Rp0 bila klaim dibuat paling lambat 7 hari setelah diambil; lewat itu harga normal. Modal part tetap dibebankan ke laba saat nota ditutup. Diperiksa juga di server |
+| Stok rusak/hilang | Tidak mengurangi laba | Tidak ada perubahan |
+| Kas keluar "Lainnya" | Mengikuti saran: tetap di luar laba | Form Kas menjelaskan pengaruh tiap kategori; Laporan mengingatkan untuk memeriksa "Lainnya" sebelum bagi hasil |
+
+Nota klaim lama yang partnya sudah berharga tidak diubah otomatis. Selama notanya belum ditutup, hapus part itu lalu tambahkan lagi.
+
+**Masih terbuka (teknis):** setiap siklus sinkronisasi mengambil seluruh tabel. v1.1 menghindari penulisan ulang data yang sama, tetapi pengambilan bertahap memerlukan perubahan server tersendiri.
 
 ## Pengujian
 

@@ -17,6 +17,7 @@ import {
   NEXT_ACTIONS,
   changeStatus,
   createGaransiClaim,
+  warrantyCovers,
   diambilAt,
   payPiutang,
   removePart,
@@ -103,6 +104,8 @@ export function ServisDetailPage() {
   const done = ticket.status === "diambil" || ticket.status === "batal";
   const canRevise = ["konfirmasi", "dikerjakan", "selesai"].includes(ticket.status);
   const ambilAt = diambilAt(ticket);
+  // Klaim yang dibuat selama masa garansi: sparepart tidak ditagihkan.
+  const covered = !!ticket.garansiDari && !!sourceTicket && warrantyCovers(sourceTicket, ticket.createdAt);
   const garansiHariLewat = ambilAt ? daysSince(ambilAt) : 0;
 
   async function doStatus() {
@@ -222,7 +225,7 @@ export function ServisDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {ticket.garansiDari && (
                   <Tag className="bg-brand-100 text-brand-800">
-                    Garansi{sourceTicket ? ` · ${sourceTicket.noNota}` : ""}
+                    {sourceTicket && !covered ? "Klaim lewat garansi" : "Garansi"}{sourceTicket ? ` · ${sourceTicket.noNota}` : ""}
                   </Tag>
                 )}
                 <TicketStatusTag status={ticket.status} />
@@ -277,7 +280,7 @@ export function ServisDetailPage() {
               {ticket.partsUsed.map((p, i) => (
                 <Row key={i} label={`${p.qty}× ${p.nama}`}>
                   <span className="flex items-center justify-end gap-2">
-                    {rp(p.harga * p.qty)}
+                    {covered && p.harga === 0 ? "Gratis" : rp(p.harga * p.qty)}
                     {!done && (
                       <button
                         onClick={() => void doRemovePart(i)}
@@ -525,7 +528,7 @@ export function ServisDetailPage() {
           </Field>
           {selectedPart && !!qty && (qty > selectedPart.stok
             ? <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700">Stok hanya {selectedPart.stok} pcs.</p>
-            : <p className="rounded-xl bg-slate-50 p-3 text-sm">Stok {selectedPart.stok} → <b>{selectedPart.stok - qty} pcs</b>, biaya nota +{rp(selectedPart.hargaJual * qty)}.</p>)}
+            : <p className="rounded-xl bg-slate-50 p-3 text-sm">Stok {selectedPart.stok} → <b>{selectedPart.stok - qty} pcs</b>, {covered ? <>gratis untuk pelanggan (garansi). Modalnya tetap dihitung sebagai biaya toko.</> : <>biaya nota +{rp(selectedPart.hargaJual * qty)}.</>}</p>)}
           <Button
             size="lg"
             className="w-full"
@@ -784,7 +787,7 @@ export function ServisDetailPage() {
             {GARANSI_SERVIS_HARI} hari{" "}
             {garansiHariLewat <= GARANSI_SERVIS_HARI
               ? "masih berlaku."
-              : "sudah LEWAT. Lanjutkan hanya atas kebijakan konter."}
+              : "sudah LEWAT. Klaim tetap dapat dibuat, tetapi sparepart ditagih harga normal."}
           </div>
           <Field label="Keluhan klaim" required>
             <Textarea
@@ -794,8 +797,8 @@ export function ServisDetailPage() {
             />
           </Field>
           <p className="text-xs text-slate-400">
-            Nota baru dibuat dengan biaya Rp0, tertaut ke nota ini, dan masuk
-            antrean seperti biasa.
+            Nota baru tertaut ke nota ini dan masuk antrean seperti biasa.{" "}
+            {garansiHariLewat <= GARANSI_SERVIS_HARI ? "Sparepart untuk klaim ini gratis bagi pelanggan." : "Isi biaya jasa saat Ajukan Harga bila ada."}
           </p>
           <Button
             size="lg"
