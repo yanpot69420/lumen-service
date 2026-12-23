@@ -81,8 +81,8 @@ export async function cloudLogin(
   if (!res?.ok) return { ok: false, error: res?.error };
   if (!(await adoptSession(res.tokenHash)))
     return { ok: false, error: "Gagal membuat sesi" };
-  await pullCore();
   const userId = res.userId as string | undefined;
+  await pullCore(userId);
   if (userId) await rememberOfflineLogin(userId, pin);
   return { ok: true, userId };
 }

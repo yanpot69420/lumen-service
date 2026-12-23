@@ -6,7 +6,9 @@ import { resolveTicketCustomer } from "./customers";
 import { ticketJasa, ticketTotal } from "./money";
 import { amount, operation } from "./operations";
 import { nextNota } from "./settings";
-import type { CashMethod, PartUsed, Ticket, TicketStatus, User } from "./types";
+import { averageCost, partIdentity } from "./parts";
+import { normalizePartBrand } from "@/lib/part-brands";
+import type { CashMethod, Part, PartUsed, Ticket, TicketStatus, User } from "./types";
 
 export { ticketJasa, ticketSisa, ticketTotal } from "./money";
 
@@ -18,6 +20,21 @@ export function diambilAt(t: Ticket): number | undefined {
     if (t.history[i].status === "diambil") return t.history[i].at;
   }
   return undefined;
+}
+
+/** Garansi dinilai pada saat klaim dibuat, bukan saat part dipasang: antrean
+ * pengerjaan yang lama tidak boleh membuat pelanggan kehilangan haknya. */
+export function warrantyCovers(source: Ticket, claimedAt: number): boolean {
+  const collected = diambilAt(source);
+  return collected !== undefined && Math.floor((claimedAt - collected) / 86_400_000) <= GARANSI_SERVIS_HARI;
+}
+
+/** Harga part untuk pelanggan: gratis pada klaim yang masih bergaransi. */
+export async function partPriceFor(ticket: Ticket, hargaJual: number): Promise<number> {
+  if (!ticket.garansiDari) return hargaJual;
+  const source = await db.tickets.get(ticket.garansiDari);
+  if (!source) throw new Error("Nota asal garansi belum selesai diunduh. Tunggu sinkronisasi, lalu coba lagi.");
+  return warrantyCovers(source, ticket.createdAt) ? 0 : hargaJual;
 }
 
 // Compare the bill the operator actually reviewed, excluding sync metadata.
@@ -56,6 +73,7 @@ export async function createTicket(
   garansiDari?: string,
   draftRefId?: string,
   requestId = uid(),
+  khusus: SpecialPartInput[] = [],
 ): Promise<Ticket> {
   return operation(user, "service", async (user) => {
     const existing = await db.tickets.get(requestId);
@@ -87,12 +105,14 @@ export async function createTicket(
           note: garansiDari ? "Klaim garansi" : undefined,
         },
       ],
-      partsUsed: [],
+      partsUsed: khusus.map((input) => specialPart(input, input.harga)),
       createdAt: now,
       updatedAt: now,
       createdBy: user.id,
     };
+    if (khusus.length && !can(user.role, "buyPart")) throw new Error("Pembelian sparepart hanya untuk Kasir/Owner/Head Ops");
     await db.tickets.add(ticket);
+    for (const [i, used] of ticket.partsUsed.entries()) await paySpecialPart(user, ticket, used, khusus[i].method);
     for (const blob of photos) {
       await db.photos.add({
         id: uid(),
@@ -119,7 +139,7 @@ export async function createTicket(
       "buat",
       "servis",
       ticket.id,
-      `Nota ${noNota}: ${data.brand} ${data.model} (${ticket.customerName})${garansiDari ? " [klaim garansi]" : ""}`,
+      `Nota ${noNota}: ${data.brand} ${data.model} (${ticket.customerName})${garansiDari ? " [klaim garansi]" : ""}${khusus.length ? `; beli khusus ${ticket.partsUsed.map((p) => `${p.qty}× ${p.nama}`).join(", ")}` : ""}`,
     );
     if (draftRefId) {
       await db.photos.where({ refType: "draft", refId: draftRefId }).modify({ refType: "ticket", refId: ticket.id });
@@ -165,6 +185,92 @@ export async function createGaransiClaim(
   });
 }
 
+/** Barang yang tidak jadi dipakai kembali dengan modal saat ia dikeluarkan,
+ * sehingga nilai persediaan sama seperti sebelum dipakai. */
+async function returnPartsToStock(items: PartUsed[]) {
+  for (const used of items) {
+    const part = await db.parts.get(used.partId);
+    if (part) await db.parts.update(part.id, { stok: part.stok + used.qty, hargaModal: averageCost(part, used.qty, used.modal * used.qty) });
+  }
+}
+
+/** Sparepart yang dibeli hanya untuk satu nota, dibayar saat itu juga. */
+export interface SpecialPartInput {
+  nama: string;
+  qty: number;
+  /** Harga beli per pcs. */
+  beli: number;
+  /** Harga ke pelanggan per pcs. */
+  harga: number;
+  method: CashMethod;
+}
+/** Nasib barang khusus: masuk stok, dikembalikan ke penjual, atau hangus. */
+export type SpecialPartFate = "stok" | "kembali" | "hangus";
+
+function specialPart(input: SpecialPartInput, harga: number): PartUsed {
+  const nama = input.nama.trim().replace(/\s+/g, " ");
+  if (!nama) throw new Error("Nama sparepart wajib diisi");
+  amount(input.qty, "Jumlah", true); amount(input.beli, "Harga beli", true); amount(input.harga, "Harga ke pelanggan");
+  amount(input.beli * input.qty, "Total pembelian", true);
+  if (!["tunai", "qris", "transfer"].includes(input.method)) throw new Error("Cara bayar tidak valid");
+  return { id: uid(), partId: "", nama, qty: input.qty, harga, modal: input.beli, khusus: true };
+}
+
+async function paySpecialPart(user: User, ticket: Ticket, used: PartUsed, method: CashMethod) {
+  await addCash(user, {
+    type: "out", category: "restok_part", amount: used.modal * used.qty, method,
+    note: `Beli khusus ${used.qty}× ${used.nama} untuk ${ticket.noNota}`,
+    refType: "ticket", refId: ticket.id, meta: { khusus: used.id },
+  });
+}
+
+export async function addSpecialPart(user: User, ticket: Ticket, input: SpecialPartInput) {
+  return operation(user, "buyPart", async (user) => {
+    const fresh = await db.tickets.get(ticket.id);
+    if (!fresh || ["diambil", "batal"].includes(fresh.status)) throw new Error("Nota sudah ditutup");
+    const used = specialPart(input, await partPriceFor(fresh, input.harga));
+    await db.tickets.update(fresh.id, { partsUsed: [...fresh.partsUsed, used], updatedAt: Date.now() });
+    await paySpecialPart(user, fresh, used, input.method);
+    await logAudit(user, "part", "servis", fresh.id, `${fresh.noNota}: beli khusus ${used.qty}× ${used.nama}${used.harga === 0 && fresh.garansiDari ? " (gratis, garansi)" : ""}`);
+  });
+}
+
+/** Keluarkan barang khusus dari nota. Mengembalikan catatan untuk riwayat nota. */
+async function releaseSpecialPart(user: User, ticket: Ticket, used: PartUsed, fate: "stok" | "kembali", method: CashMethod): Promise<{ note: string; masukStok?: { id: string; partId: string; }[]; }> {
+  const label = `${used.qty}× ${used.nama}`;
+  if (fate === "kembali") {
+    // Pembelian yang sudah dikoreksi menjadi nol tidak punya uang untuk kembali.
+    if (used.modal > 0) await addCash(user, {
+      type: "in", category: "restok_part", amount: used.modal * used.qty, method,
+      note: `Pengembalian ${label} ke penjual, ${ticket.noNota}`,
+      refType: "ticket", refId: ticket.id, meta: { khususRefund: used.id },
+    });
+    return { note: `Sparepart khusus dikembalikan ke penjual: ${label}` };
+  }
+  const item: Omit<Part, "id"> = { nama: used.nama, brand: normalizePartBrand(ticket.brand) ?? "Lainnya", kategori: "sparepart", stok: used.qty, hargaModal: used.modal, hargaJual: used.harga, minStok: 0 };
+  const twin = await db.parts.filter((part) => partIdentity(part) === partIdentity(item)).first();
+  const partId = twin?.id ?? uid();
+  if (twin) await db.parts.update(twin.id, { stok: twin.stok + used.qty, hargaModal: averageCost(twin, used.qty, used.modal * used.qty) });
+  else await db.parts.add({ ...item, id: partId });
+  return { note: `Sparepart khusus masuk ke stok: ${label}`, masukStok: [{ id: used.id!, partId }] };
+}
+
+export async function removeSpecialPart(user: User, ticket: Ticket, id: string, fate: "stok" | "kembali", method: CashMethod = "tunai") {
+  return operation(user, "buyPart", async (user) => {
+    const fresh = await db.tickets.get(ticket.id);
+    const used = fresh?.partsUsed.find((part) => part.id === id && part.khusus);
+    if (!fresh || !used || ["diambil", "batal"].includes(fresh.status)) throw new Error("Rincian part sudah berubah; periksa nota terbaru");
+    const now = Date.now();
+    const event = await releaseSpecialPart(user, fresh, used, fate, method);
+    await db.tickets.update(fresh.id, {
+      partsUsed: fresh.partsUsed.filter((part) => part !== used),
+      history: [...fresh.history, { status: fresh.status, at: now, by: user.name, ...event }],
+      updatedAt: now,
+    });
+    await logAudit(user, "part", "servis", fresh.id, `${fresh.noNota}: ${event.note}`);
+  });
+}
+
 /** Transisi status + efek samping keuangan. */
 export async function changeStatus(
   user: User,
@@ -176,6 +282,11 @@ export async function changeStatus(
     bayar?: number;
     method?: CashMethod;
     refundDp?: boolean;
+    /** Saat batal: sparepart utuh kembali ke stok, atau tetap dibebankan. */
+    returnParts?: boolean;
+    /** Saat batal: keputusan untuk tiap barang khusus, menurut `PartUsed.id`. */
+    khusus?: Record<string, SpecialPartFate>;
+    khususMethod?: CashMethod;
   } = {},
 ) {
   return operation(user, "service", async (user) => {
@@ -230,6 +341,32 @@ export async function changeStatus(
       }
     }
 
+    const special = ticket.partsUsed.filter((part) => part.khusus);
+    const stocked = ticket.partsUsed.filter((part) => !part.khusus);
+    if (status === "batal" && special.length) {
+      for (const used of special) {
+        const fate = opts.khusus?.[used.id!];
+        if (!fate) throw new Error(`Pilih dulu ${used.nama} diapakan: masuk stok, dikembalikan, atau hangus`);
+        if (fate === "hangus") continue;
+        const event = await releaseSpecialPart(user, ticket, used, fate, opts.khususMethod ?? "tunai");
+        patch.history = [...patch.history!, { status: "batal" as const, at: now, by: user.name, ...event }];
+        patch.partsUsed = (patch.partsUsed ?? ticket.partsUsed).filter((part) => part !== used);
+      }
+    }
+    if (status === "batal" && opts.returnParts && stocked.length) {
+      await returnPartsToStock(stocked);
+      patch.partsUsed = (patch.partsUsed ?? ticket.partsUsed).filter((part) => part.khusus);
+      patch.history = [
+        ...patch.history!,
+        {
+          status: "batal" as const,
+          at: now,
+          by: user.name,
+          note: `Sparepart dikembalikan ke stok: ${stocked.map((p) => `${p.qty}× ${p.nama}`).join(", ")}`,
+        },
+      ];
+    }
+
     if (status === "batal" && ticket.dp > 0) {
       if (opts.refundDp) {
         await addCash(user, {
@@ -261,7 +398,7 @@ export async function changeStatus(
       "status",
       "servis",
       ticket.id,
-      `${ticket.noNota} → ${status}${opts.note ? ` (${opts.note})` : ""}`,
+      `${ticket.noNota} → ${status}${opts.note ? ` (${opts.note})` : ""}${status === "batal" && stocked.length ? (opts.returnParts ? "; sparepart kembali ke stok" : "; sparepart tetap terpakai") : ""}`,
     );
   });
 }
@@ -378,6 +515,7 @@ export async function updateTicketInfo(
     if (!fresh) throw new Error("Nota tidak ditemukan");
     if (infoSnapshot(fresh) !== infoSnapshot(ticket)) throw new Error("Data nota sudah berubah. Periksa nota terbaru sebelum menyimpan ulang.");
     ticket = fresh;
+    if (["diambil", "batal"].includes(ticket.status) && !can(user.role, "sell")) throw new Error("Nota yang sudah ditutup hanya dapat diubah Kasir/Owner/Head Ops");
     if (!patch.customerName.trim() || !patch.brand.trim() || !patch.keluhan.trim()) throw new Error("Data nota belum lengkap");
     const changes: string[] = [];
     if (patch.customerName !== ticket.customerName)
@@ -417,13 +555,15 @@ export async function usePart(
       const part = await db.parts.get(partId);
       if (!part) throw new Error("Sparepart tidak ditemukan");
       if (part.stok < qty) throw new Error(`Stok ${part.nama} tinggal ${part.stok}`);
+      const harga = await partPriceFor(ticket, part.hargaJual);
+      const free = harga === 0 && !!ticket.garansiDari;
       await db.parts.update(partId, { stok: part.stok - qty });
       const used: PartUsed = {
         id: uid(),
         partId,
         nama: part.nama,
         qty,
-        harga: part.hargaJual,
+        harga,
         modal: part.hargaModal,
       };
       await db.tickets.update(ticket.id, {
@@ -435,7 +575,7 @@ export async function usePart(
         "part",
         "servis",
         ticket.id,
-        `${ticket.noNota}: pakai ${qty}× ${part.nama}`,
+        `${ticket.noNota}: pakai ${qty}× ${part.nama}${free ? " (gratis, garansi)" : ""}`,
       );
     });
   });
@@ -448,9 +588,9 @@ export async function removePart(user: User, ticket: Ticket, index: number) {
     ticket = fresh;
     const used = ticket.partsUsed[index];
     if (!used) return;
+    if (used.khusus) throw new Error("Pilih barang khusus ini masuk stok atau dikembalikan ke penjual");
     await db.transaction("rw", [db.parts, db.tickets, db.audit], async () => {
-      const part = await db.parts.get(used.partId);
-      if (part) await db.parts.update(part.id, { stok: part.stok + used.qty });
+      await returnPartsToStock([used]);
       await db.tickets.update(ticket.id, {
         partsUsed: ticket.partsUsed.filter((_, i) => i !== index),
         updatedAt: Date.now(),

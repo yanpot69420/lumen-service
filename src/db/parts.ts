@@ -1,9 +1,23 @@
 import { logAudit } from "./audit";
-import { normalizePartBrand } from "@/lib/part-brands";
+import { getPartBrand, normalizePartBrand } from "@/lib/part-brands";
 import { addCash } from "./cash";
 import { db, uid } from "./db";
 import { amount, operation } from "./operations";
 import type { CashMethod, Part, User } from "./types";
+
+/** Modal rata-rata per pcs setelah barang senilai `value` masuk ke stok. */
+export function averageCost(part: Pick<Part, "stok" | "hargaModal">, qty: number, value: number): number {
+  return Math.round((part.hargaModal * part.stok + value) / (part.stok + qty));
+}
+
+/** Revisi server untuk pembelian berikutnya. Setiap batch yang masih antre
+ * menaikkan revisi satu kali sebelum pembelian ini diterima server. */
+async function nextPartVersion(part: Part): Promise<number> {
+  const queued = await db.outbox.where("table").equals("parts").and((row) => row.key === part.id).toArray();
+  return (part._version ?? 0) + new Set(queued.map((row) => row.batchId)).size + 1;
+}
+
+export const partIdentity = (part: Pick<Part, "nama" | "brand" | "kategori">) => `${part.kategori}|${getPartBrand(part)}|${part.nama.trim().replace(/\s+/g, " ").toLowerCase()}`;
 
 export type PartCatalogSnapshot = Pick<Part, "nama" | "brand" | "kategori" | "hargaJual" | "minStok">;
 export interface SavePartOptions { displayed?: PartCatalogSnapshot; initialPaymentMethod?: CashMethod; }
@@ -19,6 +33,12 @@ export async function savePart(user: User, data: Omit<Part, "id">, id?: string, 
     if (!["tunai", "qris", "transfer"].includes(method)) throw new Error("Metode pembayaran tidak valid");
     const brand = data.brand === undefined ? current?.brand : normalizePartBrand(data.brand);
     if (data.brand !== undefined && !brand) throw new Error("Pilih merek HP yang valid");
+    // Dua baris untuk barang yang sama memecah stok dan modalnya.
+    const identity = partIdentity({ ...data, brand });
+    if (!current || partIdentity(current) !== identity) {
+      const twin = await db.parts.filter((part) => part.id !== key && partIdentity(part) === identity).first();
+      if (twin) throw new Error(`"${twin.nama}" sudah ada di stok (${twin.stok} pcs). Buka barang itu lalu pilih Restok untuk menambah jumlahnya.`);
+    }
     await db.parts.put({ ...data, brand, nama: data.nama.trim(), id: key, ...(current ? { stok: current.stok, hargaModal: current.hargaModal, _version: current._version } : {}) });
     if (!current && data.stok * data.hargaModal > 0) await addCash(actor, { type: "out", category: "restok_part", amount: data.stok * data.hargaModal, method, note: `Stok awal ${data.nama}`, refType: "part", refId: key, meta: { purchase: { qty: data.stok, stockBefore: 0, costBefore: 0, stockAfter: data.stok, costAfter: data.hargaModal, totalCost: data.stok * data.hargaModal, partVersion: 1 } } });
     await logAudit(actor, current ? "ubah" : "buat", "part", key, `${current ? "Ubah" : "Stok awal"} ${data.nama}`);
@@ -41,9 +61,10 @@ export async function restockPart(user: User, id: string, qty: number, cost: num
     const part = await db.parts.get(id);
     if (!part) throw new Error("Item tidak ditemukan");
     const stok = part.stok + qty;
-    const hargaModal = cost ? Math.round((part.hargaModal * part.stok + cost) / stok) : part.hargaModal;
+    const hargaModal = cost ? averageCost(part, qty, cost) : part.hargaModal;
+    const partVersion = await nextPartVersion(part);
     await db.parts.update(id, { stok, hargaModal });
-    if (cost) await addCash(actor, { type: "out", category: "restok_part", amount: cost, method, note: `Restok ${qty}× ${part.nama}`, refType: "part", refId: id, meta: { purchase: { qty, stockBefore: part.stok, costBefore: part.hargaModal, stockAfter: stok, costAfter: hargaModal, totalCost: cost, partVersion: (part._version ?? 0) + 1 } } });
+    if (cost) await addCash(actor, { type: "out", category: "restok_part", amount: cost, method, note: `Restok ${qty}× ${part.nama}`, refType: "part", refId: id, meta: { purchase: { qty, stockBefore: part.stok, costBefore: part.hargaModal, stockAfter: stok, costAfter: hargaModal, totalCost: cost, partVersion } } });
     await logAudit(actor, "restok", "part", id, `Restok ${part.nama}: ${part.stok} → ${stok}`);
   });
 }

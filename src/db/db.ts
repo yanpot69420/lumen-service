@@ -30,6 +30,9 @@ export interface OutboxEntry {
   inFlight?: boolean;
   /** Staff who performed this transaction; never reassigned during handover. */
   actorId?: string;
+  /** Why the server refused this batch. Kept with the queue so an Owner who
+   * signs in on this device can settle another account's transaction. */
+  refusal?: { message: string; kind: "count" | "other"; };
 }
 
 export interface UndoChange {

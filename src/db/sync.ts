@@ -5,11 +5,16 @@ import { isCloud, supabase } from "./supabase";
 import { M } from "./sync-mappers";
 import { repairRoundedPurchaseBatch } from "./sync-purchase-repair";
 import { planSyncQueue, type BlockedSyncAccount, type QueuePlan } from "./sync-queue";
+import { adoptExistingCustomers, discardQueuedBatch, rebaseStockBatch, type RebaseResult } from "./sync-recovery";
+import { canSeeMoney } from "@/auth/roles";
+import type { Customer, Part, Photo, Role, User } from "./types";
 export type { BlockedSyncAccount } from "./sync-queue";
 
 export type SyncState = "off" | "idle" | "syncing" | "error" | "offline";
-interface Status { state: SyncState; pending: number; lastSync: number; error?: string; blocked: number; blockedAccounts: BlockedSyncAccount[]; }
-let status: Status = { state: "off", pending: 0, lastSync: 0, blocked: 0, blockedAccounts: [] };
+/** Transaksi yang ditolak server. "count": stok server berubah dan hasil hitung fisik perlu dipastikan staf. */
+export interface RejectedSync { batchId: string; message: string; kind: "count" | "other"; }
+interface Status { rejected: RejectedSync[]; state: SyncState; pending: number; lastSync: number; error?: string; blocked: number; blockedAccounts: BlockedSyncAccount[]; }
+let status: Status = { state: "off", pending: 0, lastSync: 0, blocked: 0, blockedAccounts: [], rejected: [] };
 const listeners = new Set<() => void>();
 function setStatus(patch: Partial<Status>) { status = { ...status, ...patch }; listeners.forEach((fn) => fn()); }
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
@@ -31,7 +36,18 @@ export function coalesceChanges(entries: OutboxEntry[]) {
   return [...rows.values()];
 }
 
-export async function applyRemoteRows(name: string, remote: Record<string, unknown>[], assertCurrent = () => {}) {
+/** Rows are compared without key order, so an unchanged pull costs no write
+ * and does not re-render every open page. */
+function sameRow(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = (row: Record<string, unknown>) => Object.keys(row).filter((key) => row[key] !== undefined);
+  const names = keys(left);
+  return names.length === keys(right).length && names.every((key) => sameRow(left[key], right[key]));
+}
+
+export async function applyRemoteRows(name: string, remote: Record<string, unknown>[], assertCurrent = () => {}, keepNewer = false) {
   const records: Record<string, unknown>[] = [];
   for (const row of remote) {
     if (name === "photos" && !row.deleted) {
@@ -51,12 +67,21 @@ export async function applyRemoteRows(name: string, remote: Record<string, unkno
       const key = String(local.id ?? local.key ?? local.dayKey);
       if (pending.has(key)) continue;
       if (name === "photos" && record.deleted) await db.photos.delete(key);
-      else await db.table(name).put(name === "photos" ? { ...local, blob: record.blob } : local);
+      else if (name === "photos") {
+        const { blob, ...cached } = (await db.photos.get(key)) ?? {} as Partial<Photo>;
+        if (!blob || !sameRow(cached, local)) await db.photos.put({ ...local, blob: record.blob } as never);
+      }
+      else {
+        const cached = await db.table(name).get(key);
+        // A read that raced a push may still carry the previous revision.
+        if (keepNewer && Number(cached?._version ?? 0) > Number(local._version)) continue;
+        if (!sameRow(cached, local)) await db.table(name).put(local);
+      }
     }
   });
 }
 
-async function pullOne(name: string, assertCurrent = () => {}) {
+async function pullOne(name: string, assertCurrent = () => {}, keepNewer = false) {
   if (!supabase) return;
   let after: string | null = null;
   do {
@@ -66,20 +91,32 @@ async function pullOne(name: string, assertCurrent = () => {}) {
     const error = result.error;
     if (error) throw cloudError(`Gagal mengambil ${name}: ${error.message}`);
     if (!data || !Array.isArray(data.rows)) throw new Error("Versi server belum cocok. Jalankan migrasi keamanan cloud.");
-    await applyRemoteRows(name, data.rows, assertCurrent);
+    await applyRemoteRows(name, data.rows, assertCurrent, keepNewer);
     if (data.next && data.next === after) throw new Error("Cursor sinkronisasi tidak bergerak");
     after = data.next ?? null;
   } while (after);
 }
-export async function pullCore() { for (const name of ["users", "settings"]) await pullOne(name); }
+/** Kasir/Teknisi menerima modal yang disamarkan menjadi 0. Peran terakhir yang
+ * mengisi cache dicatat agar Owner/HO tidak menghitung dari angka samaran. */
+const CACHE_ROLE_KEY = "lumen.cache.role";
+const cacheStore = () => typeof localStorage === "undefined" ? undefined : localStorage;
+export async function pullCore(userId?: string) {
+  for (const name of ["users", "settings"]) await pullOne(name);
+  const role = userId ? (await db.users.get(userId))?.role : undefined;
+  const cached = cacheStore()?.getItem(CACHE_ROLE_KEY) as Role | null | undefined;
+  if (role && canSeeMoney(role) && cached && !canSeeMoney(cached)) {
+    for (const name of ["parts", "units", "tickets", "cash", "dayCloses"]) await pullOne(name);
+    cacheStore()?.setItem(CACHE_ROLE_KEY, role);
+  }
+}
 
 /** Claim before copying work out of IndexedDB. This also serializes with Undo
  * in browsers without cross-tab Web Locks; a stale copy can never be sent. */
-export async function claimSyncBatch(actorId?: string): Promise<QueuePlan> {
+export async function claimSyncBatch(actorId?: string, rejected: ReadonlySet<string> = new Set()): Promise<QueuePlan> {
   return db.transaction("rw", [db.outbox, db.parts, db.users], async () => {
     const empty: QueuePlan = { batch: [], blocked: 0, blockedAccounts: [] };
     const entries = await db.outbox.orderBy("seq").toArray();
-    const plan = actorId ? planSyncQueue(entries, actorId, new Map((await db.users.toArray()).map((user) => [user.id, user.name]))) : empty;
+    const plan = actorId ? planSyncQueue(entries, actorId, new Map((await db.users.toArray()).map((user) => [user.id, user.name])), undefined, rejected) : empty;
     const first = actorId ? plan.batch[0] : entries[0];
     if (!first) return plan;
     if (!first.batchId) throw new Error("Ada antrean dari versi lama. Unduh backup sebelum migrasi antrean; data lokal tetap disimpan.");
@@ -92,9 +129,47 @@ export async function claimSyncBatch(actorId?: string): Promise<QueuePlan> {
   });
 }
 
-async function pushBatch(actorId: string, assertCurrent: () => void) {
+/** The server examined this transaction and refused it. Connection, session and
+ * schema failures are not listed: those affect every batch and are retried. */
+class RejectedBatch extends Error {
+  constructor(readonly batchId: string, readonly partKeys: string[], message: string) { super(message); }
+}
+const isRejection = (code: unknown) => typeof code === "string" && /^(P0001|40001|22...|23...)$/.test(code);
+
+async function fetchServerPart(key: string): Promise<Part | undefined> {
+  const { data, error } = await supabase!.rpc("sync_page", { p_table: M.parts.remote, p_after: key.slice(0, -1), p_limit: 50 });
+  if (error) throw cloudError(`Gagal memeriksa stok server: ${error.message}`);
+  const row = (data as { rows?: Record<string, unknown>[] } | null)?.rows?.find((item) => item.id === key);
+  return row ? { ...M.parts.toLocal(row), _version: Number(row.revision ?? 1) } as Part : undefined;
+}
+
+async function adoptDuplicateCustomer(batchId: string, assertCurrent: () => void) {
+  const customers: Customer[] = [];
+  for (let after: string | null = null; ;) {
+    const { data, error } = await supabase!.rpc("sync_page", { p_table: M.customers.remote, p_after: after, p_limit: 200 });
+    assertCurrent();
+    if (error) throw cloudError(`Gagal memeriksa pelanggan server: ${error.message}`);
+    const page = data as { rows: Record<string, unknown>[]; next?: string | null };
+    customers.push(...page.rows.map((row) => ({ ...M.customers.toLocal(row), _version: Number(row.revision ?? 1) }) as Customer));
+    after = page.next ?? null;
+    if (!after) return adoptExistingCustomers(batchId, customers);
+  }
+}
+
+async function rebaseRejected(batchId: string, keys: string[], allowCount: boolean, assertCurrent = () => {}): Promise<RebaseResult> {
+  if (!keys.length) return "impossible";
+  const parts: Part[] = [];
+  for (const key of keys) {
+    const part = await fetchServerPart(key);
+    assertCurrent();
+    if (part) parts.push(part);
+  }
+  return rebaseStockBatch(batchId, parts, allowCount);
+}
+
+async function pushBatch(actorId: string, assertCurrent: () => void, rejected: ReadonlySet<string>) {
   if (!supabase) return false;
-  const { batch, retryAt } = await claimSyncBatch(actorId);
+  const { batch, retryAt } = await claimSyncBatch(actorId, rejected);
   assertCurrent();
   if (retryAt) scheduleSync(retryAt - Date.now());
   if (!batch.length) return false;
@@ -118,6 +193,7 @@ async function pushBatch(actorId: string, assertCurrent: () => void) {
   assertCurrent();
   const { data, error } = await supabase.rpc("apply_changes", { p_batch_id: first.batchId, p_changes: changes });
   assertCurrent();
+  if (error && isRejection((error as { code?: unknown }).code)) throw new RejectedBatch(first.batchId!, [...new Set(batch.filter((entry) => entry.table === "parts").map((entry) => entry.key))], error.message);
   if (error) throw cloudError(`Perubahan belum terkirim: ${error.message}`);
   await acknowledgeSyncBatch(batch, data);
   return true;
@@ -177,9 +253,19 @@ let started = false;
 let sessionGeneration = 0;
 let activeActorId: string | undefined;
 class SyncSessionChanged extends Error {}
-export async function inspectSyncQueue(actorId: string) {
+/** Refusals recorded for any account on this device, oldest first. */
+async function storedRefusals(): Promise<RejectedSync[]> {
+  return (await db.outbox.orderBy("seq").toArray()).flatMap((entry) => entry.refusal && entry.batchId ? [{ batchId: entry.batchId, ...entry.refusal }] : []);
+}
+async function recordRefusal(batchId: string, refusal?: OutboxEntry["refusal"]) {
+  await db.transaction("rw", db.outbox, async () => {
+    const rows = await db.outbox.where("batchId").equals(batchId).sortBy("seq");
+    if (rows.length) await db.outbox.where("seq").equals(rows[0].seq!).modify((row) => { if (refusal) row.refusal = refusal; else delete row.refusal; });
+  });
+}
+export async function inspectSyncQueue(actorId: string, rejected: ReadonlySet<string> = new Set()) {
   const [entries, users] = await Promise.all([db.outbox.orderBy("seq").toArray(), db.users.toArray()]);
-  return { pending: entries.length, ...planSyncQueue(entries, actorId, new Map(users.map((user) => [user.id, user.name]))) };
+  return { pending: entries.length, ...planSyncQueue(entries, actorId, new Map(users.map((user) => [user.id, user.name])), undefined, rejected) };
 }
 async function tick() {
   if (syncing || !supabase) return;
@@ -189,9 +275,10 @@ async function tick() {
   const assertCurrent = () => { if (generation !== sessionGeneration || !actorId || actorId !== activeActorId) throw new SyncSessionChanged(); };
   try {
     if (!actorId) return;
-    const initial = await inspectSyncQueue(actorId);
+    const known = await storedRefusals();
+    const initial = await inspectSyncQueue(actorId, new Set(known.map((item) => item.batchId)));
     assertCurrent();
-    setStatus({ pending: initial.pending, blocked: initial.blocked, blockedAccounts: initial.blockedAccounts });
+    setStatus({ rejected: known, pending: initial.pending, blocked: initial.blocked, blockedAccounts: initial.blockedAccounts });
     if (!navigator.onLine) { setStatus({ state: "offline" }); return; }
     const { data } = await supabase.auth.getSession();
     assertCurrent();
@@ -201,16 +288,44 @@ async function tick() {
     await queueLegacyPhotos(actorId);
     // One RPC per native transaction: cash, stock, ticket and audit commit together.
     let failure: unknown;
+    const rejectedIds = new Set<string>();
+    const rebased = new Set<string>();
+    const merged = new Set<string>();
     try {
       let guard = 0;
-      while (guard++ < 100 && await pushBatch(actorId, assertCurrent)) { /* bounded work, never discard */ }
-    } catch (error) { assertCurrent(); failure = error; }
+      while (guard++ < 100) {
+        try { if (!await pushBatch(actorId, assertCurrent, rejectedIds)) break; }
+        catch (error) {
+          assertCurrent();
+          if (!(error instanceof RejectedBatch)) throw error;
+          // Never drop it: recompute against the latest stock once, otherwise
+          // set this transaction aside and continue with unrelated ones.
+          if (/customers_identity_unique/.test(error.message) && !merged.has(error.batchId)) {
+            merged.add(error.batchId);
+            if (await adoptDuplicateCustomer(error.batchId, assertCurrent)) continue;
+          }
+          const result = rebased.has(error.batchId) ? "impossible" : await rebaseRejected(error.batchId, error.partKeys, false, assertCurrent);
+          rebased.add(error.batchId);
+          if (result === "done") continue;
+          rejectedIds.add(error.batchId);
+          await recordRefusal(error.batchId, { message: error.message, kind: result === "count" ? "count" : "other" });
+          failure ??= new Error("Ada transaksi yang ditolak server dan perlu diselesaikan");
+        }
+      }
+    } catch (error) { assertCurrent(); failure ??= error; }
+    const rejected = await storedRefusals();
+    assertCurrent();
+    setStatus({ rejected });
+    if (rejected.length) failure ??= new Error("Ada transaksi yang ditolak server dan perlu diselesaikan");
+    const role = (await db.users.get(actorId))?.role;
+    if (role && !canSeeMoney(role)) cacheStore()?.setItem(CACHE_ROLE_KEY, role);
     // A rejected or foreign journal must not prevent fresh authorized reads.
     for (const name of ORDER) {
       try { await pullOne(name, assertCurrent); }
       catch (error) { assertCurrent(); failure ??= error; }
     }
-    const queue = await inspectSyncQueue(actorId);
+    if (!failure && role) cacheStore()?.setItem(CACHE_ROLE_KEY, role);
+    const queue = await inspectSyncQueue(actorId, new Set(rejected.map((item) => item.batchId)));
     assertCurrent();
     setStatus({ state: failure ? "error" : "idle", pending: queue.pending, blocked: queue.blocked, blockedAccounts: queue.blockedAccounts, ...(!failure ? { lastSync: Date.now() } : {}), error: failure instanceof Error ? failure.message : failure ? "Sinkronisasi gagal" : undefined });
     if (queue.retryAt) scheduleSync(queue.retryAt - Date.now());
@@ -232,6 +347,39 @@ export async function syncNow() {
   try { await running; } finally { running = undefined; }
 }
 
+async function withSyncLock<T>(work: () => Promise<T>): Promise<T> {
+  if (running) await running;
+  if (typeof navigator !== "undefined" && navigator.locks) return navigator.locks.request("lumen-cloud-sync", work) as Promise<T>;
+  return work();
+}
+async function assertRejected(batchId: string) {
+  if (!(await storedRefusals()).some((item) => item.batchId === batchId)) throw new Error("Hanya transaksi yang ditolak server yang dapat diselesaikan di sini");
+}
+const clearRejected = (batchId: string) => setStatus({ rejected: status.rejected.filter((item) => item.batchId !== batchId) });
+
+/** Staf memastikan hasil hitung fisiknya berlaku walau stok server berubah. */
+export async function confirmRejectedCount(batchId: string) {
+  await withSyncLock(async () => {
+    await assertRejected(batchId);
+    const keys = [...new Set((await db.outbox.where("batchId").equals(batchId).toArray()).filter((entry) => entry.table === "parts").map((entry) => entry.key))];
+    if (await rebaseRejected(batchId, keys, true) !== "done") throw new Error("Hitungan ini tidak dapat diterapkan lagi. Batalkan transaksinya, lalu lakukan Penyesuaian baru.");
+    await recordRefusal(batchId);
+    clearRejected(batchId);
+  });
+  void syncNow();
+}
+export async function serverStock(key: string) { return (await fetchServerPart(key))?.stok; }
+export async function discardRejected(user: User, batchId: string, reason: string) {
+  const count = await withSyncLock(async () => {
+    await assertRejected(batchId);
+    const total = await discardQueuedBatch(user, batchId, reason);
+    clearRejected(batchId);
+    return total;
+  });
+  void syncNow();
+  return count;
+}
+
 /** A direct receipt link may be opened on a freshly signed-in device. Fetch
  * its table independently of queued writes and slow photo downloads. */
 export async function refreshReceiptData(type: "servis" | "unit", actorId: string) {
@@ -242,8 +390,8 @@ export async function refreshReceiptData(type: "servis" | "unit", actorId: strin
   assertCurrent();
   if (error || data.session?.user.email !== `${actorId}@lumen.local`) throw new Error("Sesi cloud belum tersedia. Masuk kembali untuk mengambil nota.");
   // Have store identity ready before publishing a previously uncached receipt.
-  await pullOne("settings", assertCurrent);
-  await pullOne(type === "servis" ? "tickets" : "units", assertCurrent);
+  await pullOne("settings", assertCurrent, true);
+  await pullOne(type === "servis" ? "tickets" : "units", assertCurrent, true);
 }
 let timer: ReturnType<typeof setTimeout> | null = null;
 let timerAt = 0;
@@ -276,5 +424,5 @@ export function stopSync() {
   if (timer) clearTimeout(timer); if (interval) clearInterval(interval);
   timer = null; interval = null; observer?.unsubscribe(); observer = null;
   window.removeEventListener("focus", scheduleSync); window.removeEventListener("online", scheduleSync);
-  setStatus({ state: "off", pending: 0, lastSync: 0, error: undefined, blocked: 0, blockedAccounts: [] });
+  setStatus({ state: "off", pending: 0, lastSync: 0, error: undefined, blocked: 0, blockedAccounts: [], rejected: [] });
 }

@@ -58,13 +58,16 @@ export interface MonthlyReport {
   aksesorisMargin: number;
   operasional: number;
   prive: number;
+  lainnyaIn: number;
+  lainnyaOut: number;
   laba: number;
   garansiCount: number;
   piutangTotal: number; // outstanding saat ini (bukan per bulan)
   perMethod: Record<CashMethod, { masuk: number; keluar: number; }>;
 }
 
-function closedAt(t: Ticket): number | undefined {
+/** Waktu nota ditutup; modal sparepart dibebankan pada hari ini. */
+export function closedAt(t: Ticket): number | undefined {
   if (t.status !== "diambil" && t.status !== "batal") return undefined;
   for (let i = t.history.length - 1; i >= 0; i--) {
     if (t.history[i].status === t.status) return t.history[i].at;
@@ -113,6 +116,11 @@ export function computeMonthlyReport(
     .filter((e) => e.type === "out" && e.category === "prive")
     .reduce((s, e) => s + e.amount, 0);
 
+  // Kategori "Lainnya" tidak ikut laba; laporkan agar tidak luput dari review.
+  const lainnya = (type: CashEntry["type"]) => valid
+    .filter((e) => e.type === type && e.category === "lainnya")
+    .reduce((s, e) => s + e.amount, 0);
+
   const partModal = tickets
     .filter((t) => {
       // Parts still attached to a cancelled ticket were consumed too. A
@@ -153,6 +161,8 @@ export function computeMonthlyReport(
     aksesorisMargin,
     operasional,
     prive,
+    lainnyaIn: lainnya("in"),
+    lainnyaOut: lainnya("out"),
     laba,
     garansiCount,
     piutangTotal,

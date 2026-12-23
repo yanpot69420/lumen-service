@@ -8,16 +8,22 @@ import { fmtDateTime, rp } from "@/lib/format";
 import { createPublicStatusLookup, emptyStatusLookup, type PublicStatusLookupState } from "@/lib/public-status-lookup";
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { PublicFooter, PublicNav } from "./landing";
 
 export function CekStatusPage() {
   const [params] = useSearchParams();
-  const [nota, setNota] = useState(params.get("nota") ?? "");
-  const [suffix, setSuffix] = useState("");
+  // Dari formulir di halaman depan. Digit WhatsApp tidak ditaruh di alamat halaman.
+  const sent = useLocation().state as { nota?: string; suffix?: string; } | null;
+  const [nota, setNota] = useState(sent?.nota ?? params.get("nota") ?? "");
+  const [suffix, setSuffix] = useState(sent?.suffix ?? "");
   const [{ result, busy, error }, setLookupState] = useState<PublicStatusLookupState>(emptyStatusLookup);
   const [lookup] = useState(() => createPublicStatusLookup(findPublicStatus, setLookupState));
-  useEffect(() => () => lookup.cancel(), [lookup]);
+  useEffect(() => {
+    if (sent?.nota && sent.suffix?.length === 4) void lookup.search(sent.nota, sent.suffix);
+    return () => lookup.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookup]);
 
   return (
     <div className="flex min-h-dvh flex-col bg-slate-50">
@@ -26,7 +32,7 @@ export function CekStatusPage() {
         {!isCloud && <p className="text-xs text-slate-500">Pratinjau lokal — pencarian memakai data perangkat ini.</p>}
         {error && <p role="alert" className="rounded-xl bg-accent-50 p-4 text-sm text-accent-800">{error}</p>}
         <div className="text-center">
-          <h1 className="text-xl font-bold">Cek Status Servis</h1>
+          <h1 className="text-[28px] font-semibold">Cek servis Anda</h1>
           <p className="mt-1 text-sm text-slate-500">
             Masukkan nomor nota dan 4 digit terakhir nomor WA yang dicatat saat servis.
           </p>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Illustration } from "@/components/illustration";
 import { cn } from "@/lib/cn";
 
 export function EmptyState({
@@ -13,10 +14,10 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-      {icon && <div className="text-slate-300 [&_svg]:size-10">{icon}</div>}
-      <p className="text-sm font-medium text-slate-600">{title}</p>
-      {hint && <p className="text-xs text-slate-400">{hint}</p>}
+    <div className="flex flex-col items-center gap-1.5 rounded-[28px] ui-card px-6 pb-8 pt-7 text-center">
+      {icon && <Illustration name="maskot-tidur" className="mb-2 h-[120px] w-auto" />}
+      <p className="font-semibold">{title}</p>
+      {hint && <p className="max-w-sm text-sm text-slate-500">{hint}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -63,7 +64,7 @@ export function Row({
   children,
   strong,
 }: {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
   strong?: boolean;
 }) {

@@ -66,14 +66,14 @@ export function PelangganListPage() {
       />
       <PageBody>
         <div className="rounded-3xl bg-brand-950 p-5 text-white lg:hidden">
-          <div className="flex items-start justify-between"><div><p className="text-xs font-medium text-white/60">BUKU PELANGGAN</p><h2 className="mt-2 text-xl font-semibold">Kenal lebih dekat.</h2><p className="mt-1 text-xs leading-relaxed text-white/60">Kontak dan riwayat servis dalam satu tempat.</p></div><Users className="mt-1 size-6 shrink-0 text-accent-400" /></div>
-          <div className="mt-5 flex gap-6 border-t border-white/10 pt-4"><div><p className="text-2xl font-bold tabular-nums">{customers ? customers.length : "—"}</p><p className="mt-0.5 text-xs text-white/60">Pelanggan</p></div><div className="border-l border-white/10 pl-6"><p className="flex items-center gap-2 text-2xl font-bold tabular-nums text-accent-400">{customers ? regularCount : "—"}<Star className="size-4" /></p><p className="mt-0.5 text-xs text-white/60">Langganan</p></div></div>
+          <div className="flex items-start justify-between"><div><p className="text-xs font-medium text-white/80">Buku pelanggan</p><h2 className="mt-2 text-xl font-semibold">Kenal lebih dekat.</h2><p className="mt-1 text-xs leading-relaxed text-white/80">Kontak dan riwayat servis dalam satu tempat.</p></div><Users className="mt-1 size-6 shrink-0 text-accent-400" /></div>
+          <div className="mt-5 flex gap-6 border-t border-white/10 pt-4"><div><p className="text-2xl font-bold tabular-nums">{customers ? customers.length : "—"}</p><p className="mt-0.5 text-xs text-white/80">Pelanggan</p></div><div className="border-l border-white/10 pl-6"><p className="flex items-center gap-2 text-2xl font-bold tabular-nums text-accent-400">{customers ? regularCount : "—"}<Star className="size-4" /></p><p className="mt-0.5 text-xs text-white/80">Langganan</p></div></div>
         </div>
         <div className="hidden grid-cols-3 gap-4 lg:grid">
           <div className="rounded-[22px] bg-brand-950 p-6 text-white">
-            <p className="flex items-center gap-2 text-sm text-white/65"><Users className="size-4 text-accent-400" /> Semua pelanggan</p>
+            <p className="flex items-center gap-2 text-sm text-white/80"><Users className="size-4 text-accent-400" /> Semua pelanggan</p>
             <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">{customers ? customers.length : "—"}</p>
-            <p className="mt-2 text-xs text-white/50">Kontak yang tersimpan di buku pelanggan</p>
+            <p className="mt-2 text-xs text-white/80">Kontak yang tersimpan di buku pelanggan</p>
           </div>
           <div className="rounded-[22px] border border-accent-200/70 bg-accent-50 p-6">
             <p className="flex items-center gap-2 text-sm text-accent-900/70"><Star className="size-4" /> Pelanggan langganan</p>
@@ -123,7 +123,7 @@ export function PelangganListPage() {
               : customers?.length ? <Button variant="outline" onClick={() => { setQuery(""); setFilter("semua"); }}>Reset pencarian</Button> : undefined}
           /> : <div className="space-y-3 lg:space-y-0 lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-slate-200 lg:bg-white">
             <div className="lg:flex lg:items-center lg:justify-between lg:border-b lg:border-slate-100 lg:px-6 lg:py-5"><h2 className="hidden text-base font-semibold text-brand-950 lg:block">Buku pelanggan</h2><p role="status" className="text-xs text-slate-500">{filtered.length} pelanggan{query && <span className="hidden lg:inline"> ditemukan</span>}</p></div>
-            <div aria-hidden className="hidden grid-cols-[48px_minmax(0,1fr)_110px_80px_145px_16px] items-center gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 lg:grid"><span className="col-span-2">Pelanggan</span><span>Status</span><span>Servis</span><span>Kunjungan terakhir</span><span /></div>
+            <div aria-hidden className="hidden grid-cols-[48px_minmax(0,1fr)_110px_80px_145px_16px] items-center gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-3 text-xs font-semibold text-slate-400 lg:grid"><span className="col-span-2">Pelanggan</span><span>Status</span><span>Servis</span><span>Kunjungan terakhir</span><span /></div>
             {filtered.map(({ customer, count, lastVisit }) => (
               <Link
                 key={customer.id}

@@ -59,20 +59,20 @@ export function PelangganDetailPage() {
                 <div aria-hidden className="flex size-20 shrink-0 items-center justify-center rounded-[26px] bg-accent-500 text-2xl font-bold text-brand-950 lg:size-16 lg:rounded-[22px]">{customer.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase()}</div>
                 <div className="min-w-0 w-full flex-1">
                   <h2 className="break-words text-2xl font-bold lg:text-xl">{customer.name}</h2>
-                  <p className="mt-1 text-sm text-white/60">{customer.phone || "Tanpa nomor WhatsApp"}</p>
+                  <p className="mt-1 text-sm text-white/80">{customer.phone || "Tanpa nomor WhatsApp"}</p>
                   {customer.isRegular && <Tag className="mt-2 gap-1 bg-accent-100 text-accent-800"><Star className="size-3" /> Pelanggan langganan</Tag>}
                 </div>
               </div>
               <div className="mt-5 grid grid-cols-3 gap-2 border-t border-white/10 pt-5 text-center text-sm lg:mt-6 lg:gap-3">
-                <div><p className="text-[11px] text-white/60">Jumlah servis</p><p className="mt-1 text-2xl font-bold tabular-nums">{tickets.length}</p></div>
-                <div><p className="text-[11px] text-white/60">Servis aktif</p><p className="mt-1 text-2xl font-bold tabular-nums text-accent-400">{active}</p></div>
-                <div><p className="text-[11px] text-white/60">Terakhir datang</p><p className="mt-2 text-xs font-semibold">{tickets[0] ? fmtDate(tickets[0].createdAt) : "—"}</p></div>
+                <div><p className="text-xs text-white/80">Jumlah servis</p><p className="mt-1 text-2xl font-bold tabular-nums">{tickets.length}</p></div>
+                <div><p className="text-xs text-white/80">Servis aktif</p><p className="mt-1 text-2xl font-bold tabular-nums text-accent-400">{active}</p></div>
+                <div><p className="text-xs text-white/80">Terakhir datang</p><p className="mt-2 text-xs font-semibold">{tickets[0] ? fmtDate(tickets[0].createdAt) : "—"}</p></div>
               </div>
               {customer.notes && <div className="mt-5 rounded-2xl bg-white/10 p-4 lg:mt-6">
-                <h3 className="text-xs font-semibold text-white/50">Catatan pelanggan</h3>
+                <h3 className="text-xs font-semibold text-white/80">Catatan pelanggan</h3>
                 <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-white/90">{customer.notes}</p>
               </div>}
-              <p className="mt-4 text-center text-xs text-white/40">Terdaftar {fmtDate(customer.createdAt)}</p>
+              <p className="mt-4 text-center text-xs text-white/80">Terdaftar {fmtDate(customer.createdAt)}</p>
               {can(user.role, "service") && <Link
                 to={`/app/servis/baru?customer=${encodeURIComponent(customer.id)}`}
                 className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent-500 px-4 text-sm font-semibold text-brand-950 hover:bg-accent-400 lg:mt-6 lg:rounded-xl"
@@ -87,7 +87,7 @@ export function PelangganDetailPage() {
                   className="block rounded-3xl border border-white bg-white p-4 shadow-sm hover:border-brand-300 lg:rounded-[22px] lg:border-slate-200 lg:p-5 lg:shadow-none lg:transition-colors lg:hover:bg-brand-50/40"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-mono text-[11px] font-semibold text-slate-400 lg:text-xs lg:text-brand-600">{ticket.noNota}</p>
+                    <p className="font-mono text-xs font-semibold text-slate-400 lg:text-xs lg:text-brand-600">{ticket.noNota}</p>
                     <TicketStatusTag status={ticket.status} />
                   </div>
                   <div className="mt-2 flex items-center gap-3">

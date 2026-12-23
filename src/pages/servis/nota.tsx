@@ -123,6 +123,10 @@ export function NotaPrintPage() {
   let waText = "";
   let waPhoneNum = "";
   const jasaTambahan = ticket ? ticketJasa(ticket) : 0;
+  const partCost = (p: { harga: number; qty: number; }) => ticket?.garansiDari && p.harga === 0 ? "Gratis (garansi)" : rp(p.harga * p.qty);
+  // Saat penerimaan biaya memang belum ada; "Rp0" terbaca sebagai gratis.
+  const unpriced = !!ticket && !ticket.hargaFinal && ticketTotal(ticket) === 0 && !["diambil", "batal"].includes(ticket.status);
+  const paidOff = ticket?.status === "diambil" && !ticketSisa(ticket);
   if (ticket) {
     waPhoneNum = ticket.phone;
     waText = [
@@ -134,11 +138,11 @@ export function NotaPrintPage() {
       `Status: ${TICKET_STATUS_LABEL[ticket.status]}`,
       jasaTambahan > 0 ? `Biaya jasa tambahan: ${rp(jasaTambahan)}` : "",
       ...ticket.partsUsed.map(
-        (p) => `${p.qty}× ${p.nama}: ${rp(p.harga * p.qty)}`,
+        (p) => `${p.qty}× ${p.nama}: ${partCost(p)}`,
       ),
-      `Total: ${rp(ticketTotal(ticket))}`,
+      unpriced ? "Biaya: menunggu hasil pengecekan" : `Total: ${rp(ticketTotal(ticket))}`,
       ticket.dp > 0 ? `DP: ${rp(ticket.dp)}` : "",
-      ticket.status === "diambil" && !ticketSisa(ticket) ? "LUNAS" : `Sisa: ${rp(ticketSisa(ticket))}`,
+      unpriced || ticket.status === "batal" ? "" : paidOff ? "LUNAS" : `Sisa: ${rp(ticketSisa(ticket))}`,
       store.footer,
     ]
       .filter(Boolean)
@@ -202,18 +206,19 @@ export function NotaPrintPage() {
             {ticket.partsUsed.map((p, i) => (
               <div key={i} className="my-1 min-w-0 break-inside-avoid">
                 <p>{p.nama}</p>
-                <NotaRow l={`${p.qty} pcs`} r={rp(p.harga * p.qty)} />
+                <NotaRow l={`${p.qty} pcs`} r={partCost(p)} />
               </div>
             ))}
             <Line />
-            <NotaRow l="TOTAL" r={rp(ticketTotal(ticket))} bold />
+            {unpriced ? <p className="font-bold">Biaya: menunggu hasil pengecekan</p> : <NotaRow l="TOTAL" r={rp(ticketTotal(ticket))} bold />}
             {ticket.dp > 0 && <NotaRow l="DP" r={`-${rp(ticket.dp)}`} />}
-            {ticket.status !== "diambil" && (
+            {!unpriced && ticket.status !== "diambil" && ticket.status !== "batal" && (
               <NotaRow l="SISA" r={rp(ticketSisa(ticket))} bold />
             )}
             {(ticket.piutang ?? 0) > 0 && (
               <NotaRow l="PIUTANG" r={rp(ticket.piutang!)} bold />
             )}
+            {paidOff && <NotaRow l="Pembayaran" r="LUNAS" bold />}
             <Line />
             <NotaRow l="Status" r={TICKET_STATUS_LABEL[ticket.status]} />
           </>

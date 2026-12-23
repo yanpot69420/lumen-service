@@ -1,6 +1,7 @@
 import { hashPin, newSalt } from "@/auth/pin";
 import { useSession } from "@/auth/session";
 import { BrandMark } from "@/components/brand";
+import { Illustration } from "@/components/illustration";
 import { BRAND_NAME } from "@/lib/brand";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -9,7 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { logAudit } from "@/db/audit";
 import { cloudLogin, cloudRecover, isCloud, offlineLogin } from "@/db/cloud";
 import { db } from "@/db/db";
-import { ArrowRight, ClipboardList, Package, Users } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 
@@ -79,29 +80,17 @@ export function LoginPage() {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-5 lg:p-8">
       <div className="mx-auto grid w-full max-w-[1120px] gap-8 lg:min-h-[650px] lg:grid-cols-[1.1fr_1fr]">
-        <section className="hidden flex-col rounded-[32px] bg-brand-950 p-10 text-white lg:flex xl:p-12" aria-label={BRAND_NAME}>
+        <section className="hidden flex-col clay-dark rounded-[48px] p-10 lg:flex" aria-label={BRAND_NAME}>
           <div className="flex items-center gap-3"><BrandMark /><p className="text-lg font-semibold tracking-tight">{BRAND_NAME}</p></div>
-          <div className="my-auto py-12">
-            <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-accent-400">Ruang kerja toko Anda</p>
-            <h2 className="mt-5 text-[42px] font-semibold leading-[1.15] tracking-[-.05em]">Lebih teratur.<br /><span className="text-accent-400">Lebih mudah dilayani.</span></h2>
-            <p className="mt-5 max-w-sm text-sm leading-7 text-white/55">Kelola pekerjaan servis, kenali pelanggan, dan pantau kebutuhan toko dalam satu tempat.</p>
-            <div className="mt-9 space-y-3">
-              {[
-                { Icon: ClipboardList, title: "Nota servis", hint: "Dari penerimaan sampai pengambilan" },
-                { Icon: Users, title: "Pelanggan", hint: "Kontak, langganan, dan riwayat servis" },
-                { Icon: Package, title: "Stok & kas", hint: "Barang dan pencatatan toko yang terhubung" },
-              ].map(({ Icon, title, hint }) => <div key={title} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[.04] p-3.5"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/[.06] text-accent-400"><Icon className="size-[18px]" /></span><div><p className="text-[13px] font-semibold">{title}</p><p className="mt-1 text-[11px] text-white/45">{hint}</p></div></div>)}
-            </div>
-          </div>
-          <p className="text-[10px] text-white/35">{BRAND_NAME} · Sistem operasional konter</p>
+          <h2 className="mt-10 max-w-[12ch] text-[44px] font-semibold leading-[1.08]">Servis, stok, dan kas di satu tempat</h2>
+          <Illustration name="teknisi" className="mt-auto h-auto w-full" />
         </section>
         <div className="flex items-center justify-center py-6 lg:py-10">
         <div className="w-full max-w-[390px]">
           <div className="mb-8 flex items-center justify-center gap-2.5 lg:hidden"><BrandMark /><p className="text-lg font-semibold tracking-tight text-brand-950">{BRAND_NAME}</p></div>
-          <p className="text-[10px] font-semibold uppercase tracking-[.17em] text-brand-600">Akun staf</p>
-          <h1 className="mt-3 text-[29px] font-semibold tracking-[-.045em] text-brand-950">Masuk ke ruang kerja</h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-500">Selamat datang kembali. Gunakan akun toko Anda untuk melanjutkan.</p>
-      <div className="mt-8 space-y-5 rounded-[24px] border border-slate-200 bg-white p-6 shadow-[0_8px_30px_-20px_rgba(0,0,0,.2)]">
+          <h1 className="text-[34px] font-semibold">Masuk</h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-500">Gunakan akun toko Anda.</p>
+      <div className="clay mt-6 space-y-5 rounded-[32px] p-6">
         <Field label="Username" required>
           <Input
             autoFocus
@@ -143,7 +132,7 @@ export function LoginPage() {
           Lupa PIN? Pakai kode pemulihan
         </button>
       </div>
-      <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">Akses mengikuti peran akun yang terdaftar di toko.</p>
+      <p className="mt-5 text-center text-xs leading-relaxed text-slate-400">Akses mengikuti peran akun yang terdaftar di toko.</p>
         </div>
         </div>
       </div>

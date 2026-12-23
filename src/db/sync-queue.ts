@@ -4,7 +4,7 @@ export interface BlockedSyncAccount {
   userId?: string;
   name: string;
   count: number;
-  reason: "account" | "dependency" | "unknown";
+  reason: "account" | "dependency" | "unknown" | "rejected";
 }
 export interface QueuePlan {
   batch: OutboxEntry[];
@@ -56,19 +56,39 @@ function resources(batch: OutboxEntry[]) {
   return { keys, dependencies: new Set([...dependencies, ...[...keys].filter((key) => !key.startsWith("cashDay:") && !key.startsWith("closeDay:"))]) };
 }
 
-export function planSyncQueue(entries: OutboxEntry[], actorId: string, names: Map<string, string> = new Map(), now = Date.now()): QueuePlan {
+function groupBatches(entries: OutboxEntry[]) {
   const batches = new Map<string, OutboxEntry[]>();
   for (const entry of entries) {
     const key = entry.batchId ?? `legacy:${entry.seq}`;
     const batch = batches.get(key) ?? [];
     batch.push(entry); batches.set(key, batch);
   }
+  return batches;
+}
+
+/** The batch itself plus every later one that was built on its changes. */
+export function dependentBatches(entries: OutboxEntry[], batchId: string): string[] {
+  const affected = new Set<string>();
+  const found: string[] = [];
+  for (const [id, batch] of groupBatches(entries)) {
+    const { keys, dependencies } = resources(batch);
+    if (id !== batchId && !(found.length && [...dependencies].some((key) => affected.has(key)))) continue;
+    found.push(id);
+    keys.forEach((key) => affected.add(key));
+  }
+  return found.includes(batchId) ? found : [];
+}
+
+/** `rejected` holds batches the server refused during this run. They and their
+ * dependents wait for a decision; unrelated work must keep flowing. */
+export function planSyncQueue(entries: OutboxEntry[], actorId: string, names: Map<string, string> = new Map(), now = Date.now(), rejected: ReadonlySet<string> = new Set()): QueuePlan {
+  const batches = groupBatches(entries);
   const plan: QueuePlan = { batch: [], blocked: 0, blockedAccounts: [] };
   const withheld = new Set<string>();
-  for (const batch of batches.values()) {
+  for (const [id, batch] of batches) {
     const owner = batchActor(batch);
     const { keys, dependencies } = resources(batch);
-    const reason = !owner || !batch[0].batchId ? "unknown" : owner !== actorId ? "account" : [...dependencies].some((key) => withheld.has(key)) ? "dependency" : undefined;
+    const reason = !owner || !batch[0].batchId ? "unknown" : rejected.has(id) ? "rejected" : owner !== actorId ? "account" : [...dependencies].some((key) => withheld.has(key)) ? "dependency" : undefined;
     if (reason) {
       plan.blocked += batch.length;
       const group = plan.blockedAccounts.find((item) => item.userId === owner && item.reason === reason);

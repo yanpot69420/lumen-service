@@ -31,8 +31,15 @@ export async function purchaseContext(id: string): Promise<PurchaseContext> {
   const refunded = related.filter((row) => !row.voided && row.type === "in" && row.meta?.purchaseRefundFor === id).reduce((sum, row) => sum + row.amount, 0);
   const snapshot = entry.meta?.purchase;
   if (snapshot) {
-    if (part._version === undefined && (related.some((row) => row.category === "jual_aksesoris") || await db.tickets.filter((ticket) => ticket.partsUsed.some((used) => used.partId === part.id)).count())) throw new Error("Pemakaian atau penjualan barang ini memerlukan rekonsiliasi agar modal historis tetap benar");
-    if (part.stok !== snapshot.stockAfter || part.hargaModal !== snapshot.costAfter || (part._version !== undefined && part._version !== snapshot.partVersion)) throw new Error("Stok atau rincian barang sudah berubah setelah pembelian. Lakukan rekonsiliasi agar modal historis tidak berubah.");
+    // Changing a name, price or minimum also advances the revision. Only goods
+    // that moved after this purchase would leave a wrong historical cost.
+    if (part._version === undefined || part._version !== snapshot.partVersion) {
+      const moved = related.some((row) => row.id !== id && row.at >= entry.at && (row.category === "jual_aksesoris" || (row.category === "restok_part" && row.type === "out")))
+        || await db.tickets.filter((ticket) => ticket.updatedAt >= entry.at && ticket.partsUsed.some((used) => used.partId === part.id)).count() > 0;
+      if (moved) throw new Error("Barang ini sudah dijual, dipakai servis, atau direstok lagi setelah pembelian tersebut. Koreksinya memerlukan rekonsiliasi agar modal historis tetap benar.");
+    }
+    if (part.stok !== snapshot.stockAfter) throw new Error(`Stok sudah disesuaikan setelah pembelian ini (${snapshot.stockAfter} → ${part.stok} pcs). Lakukan Penyesuaian kembali ke ${snapshot.stockAfter} pcs, lalu buka lagi Koreksi Pembelian dan isi jumlah yang benar.`);
+    if (part.hargaModal !== snapshot.costAfter) throw new Error("Modal barang sudah berubah setelah pembelian ini. Lakukan rekonsiliasi agar modal historis tidak berubah.");
     if (snapshot.totalCost !== entry.amount - refunded) throw new Error("Nominal pembelian pernah dikoreksi terpisah dari stok. Lakukan rekonsiliasi terlebih dahulu.");
   } else {
     // Older purchases have no reliable quantity snapshot. Only an unused item

@@ -173,7 +173,7 @@ export function PhotoManager({
         className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-300 text-slate-400 hover:border-brand-400 hover:text-brand-500"
       >
         <Camera className="size-5" />
-        <span className="text-[10px]">{busy ? "Menyimpan…" : label}</span>
+        <span className="text-xs">{busy ? "Menyimpan…" : label}</span>
       </button>
       <input
         ref={inputRef}
@@ -240,7 +240,7 @@ export function PendingPhotos({
         className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-300 text-slate-400 hover:border-brand-400 hover:text-brand-500"
       >
         <Camera className="size-5" />
-        <span className="text-[10px]" role="status">{busy ? "Menyiapkan…" : label}</span>
+        <span className="text-xs" role="status">{busy ? "Menyiapkan…" : label}</span>
       </button>
       <input
         ref={inputRef}

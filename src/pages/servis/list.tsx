@@ -24,8 +24,8 @@ const FILTERS: (TicketStatus | "aktif" | "semua" | "piutang")[] = [
 const filterLabel = (filter: (typeof FILTERS)[number]) => filter === "aktif" ? "Aktif" : filter === "semua" ? "Semua" : filter === "piutang" ? "Piutang" : TICKET_STATUS_LABEL[filter];
 
 export function ServisListPage() {
-  const [q, setQ] = useState("");
   const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
   const requestedFilter = params.get("status");
   const filter = FILTERS.includes(requestedFilter as (typeof FILTERS)[number]) ? requestedFilter as (typeof FILTERS)[number] : "aktif";
   const filterBar = useRef<HTMLDivElement>(null);
@@ -81,7 +81,7 @@ export function ServisListPage() {
         <section className="overflow-hidden rounded-[1.75rem] bg-brand-950 p-5 text-white lg:hidden" aria-label="Ringkasan antrean servis">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/55">Meja servis</p>
+              <p className="text-xs font-semibold text-white/80">Meja servis</p>
               <h2 className="mt-2 text-[1.45rem] font-bold leading-tight">Antrean perangkat</h2>
             </div>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-accent-400"><Wrench className="size-5" /></span>
@@ -94,7 +94,7 @@ export function ServisListPage() {
             ] as const).map((item) => (
               <button key={item.label} type="button" onClick={() => setFilter(item.filter)} className="min-h-20 rounded-2xl bg-white/[0.07] px-3 py-3 text-left transition-colors active:bg-white/15">
                 <span className="block text-2xl font-bold tabular-nums text-accent-400">{item.value}</span>
-                <span className="mt-1 block text-[11px] font-medium text-white/70">{item.label}</span>
+                <span className="mt-1 block text-xs font-medium text-white/80">{item.label}</span>
               </button>
             ))}
           </div>
@@ -107,9 +107,9 @@ export function ServisListPage() {
             { value: receivableCount, label: "Nota piutang", hint: "Pembayaran belum lunas", filter: "piutang" },
           ] as const).map((item) => (
             <button key={item.filter} type="button" onClick={() => setFilter(item.filter)} aria-pressed={filter === item.filter} className={cn("rounded-[22px] border p-5 text-left transition-colors", filter === item.filter ? "border-brand-950 bg-brand-950 text-white" : "border-slate-200/80 bg-white text-brand-950 hover:border-brand-300")}>
-              <span className={cn("text-xs font-medium", filter === item.filter ? "text-white/65" : "text-slate-500")}>{item.label}</span>
+              <span className={cn("text-xs font-medium", filter === item.filter ? "text-white/80" : "text-slate-500")}>{item.label}</span>
               <span className={cn("mt-3 block text-3xl font-bold tracking-tight tabular-nums", filter === item.filter && "text-accent-400")}>{item.value}</span>
-              <span className={cn("mt-2 block text-xs", filter === item.filter ? "text-white/50" : "text-slate-400")}>{item.hint}</span>
+              <span className={cn("mt-2 block text-xs", filter === item.filter ? "text-white/80" : "text-slate-400")}>{item.hint}</span>
             </button>
           ))}
         </section>
@@ -159,7 +159,7 @@ export function ServisListPage() {
           />
         )}
         <div className={cn("space-y-3 lg:space-y-0 lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-slate-200/80 lg:bg-white", !filtered?.length && "hidden")}>
-          {!!filtered?.length && <div className="hidden grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_100px_110px_16px] gap-4 border-b border-slate-200/70 bg-slate-50 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 lg:grid"><span>Perangkat / nota</span><span>Pelanggan</span><span>Status</span><span className="text-right">Total biaya</span><span /></div>}
+          {!!filtered?.length && <div className="hidden grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_100px_110px_16px] gap-4 border-b border-slate-200/70 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-400 lg:grid"><span>Perangkat / nota</span><span>Pelanggan</span><span>Status</span><span className="text-right">Total biaya</span><span /></div>}
           {filtered?.map((t) => (
             <Link
               key={t.id}
@@ -176,16 +176,16 @@ export function ServisListPage() {
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2 lg:hidden">
                 <TicketStatusTag status={t.status} />
-                <span className="font-mono text-[10px] tracking-wide text-slate-400">{t.noNota}</span>
+                <span className="font-mono text-xs tracking-wide text-slate-400">{t.noNota}</span>
               </div>
               <p className="mt-3 truncate text-xs leading-relaxed text-slate-500 lg:hidden">{t.keluhan}</p>
               <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 lg:hidden">
-                <span className="text-[11px] text-slate-400">{fmtDate(t.createdAt)}</span>
+                <span className="text-xs text-slate-400">{fmtDate(t.createdAt)}</span>
                 <span className="inline-flex items-center gap-1.5 text-sm font-bold tabular-nums text-brand-950">{rp(ticketTotal(t))}<ArrowUpRight className="size-3.5 text-slate-400" /></span>
               </div>
               <div className="hidden min-w-0 lg:block">
                 <p className="truncate text-sm font-semibold text-brand-950">{t.brand} {t.model}</p>
-                <p className="mt-1.5 truncate font-mono text-[10px] tracking-wide text-brand-700">{t.noNota}</p>
+                <p className="mt-1.5 truncate font-mono text-xs tracking-wide text-brand-700">{t.noNota}</p>
               </div>
               <div className="hidden min-w-0 lg:block"><p className="truncate text-sm font-medium text-slate-700">{t.customerName}</p><p className="mt-1.5 text-xs text-slate-400">{fmtDate(t.createdAt)}</p></div>
               <div className="hidden lg:block"><TicketStatusTag status={t.status} /></div>
@@ -193,7 +193,7 @@ export function ServisListPage() {
                 <p className="text-sm font-bold tabular-nums text-brand-950">
                   {rp(ticketTotal(t))}
                 </p>
-                {(t.piutang ?? 0) > 0 && <p className="mt-1 text-[11px] text-accent-700">Piutang {rp(t.piutang!)}</p>}
+                {(t.piutang ?? 0) > 0 && <p className="mt-1 text-xs text-accent-700">Piutang {rp(t.piutang!)}</p>}
               </div>
               <ChevronRight className="hidden size-4 text-slate-300 group-hover:text-brand-700 lg:block" />
             </Link>
