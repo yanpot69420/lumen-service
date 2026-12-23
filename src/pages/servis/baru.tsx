@@ -376,21 +376,21 @@ export function ServisBaruPage() {
         ) : (
           <form className="space-y-4 pb-24" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
             <section className="hidden gap-5 rounded-[22px] bg-brand-950 p-6 text-white lg:flex lg:flex-col xl:flex-row xl:items-center xl:justify-between" aria-label="Persiapan nota baru desktop">
-              <div className="flex items-center gap-4"><span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-accent-400"><ClipboardList className="size-6" /></span><div><h2 className="text-lg font-bold">Penerimaan perangkat</h2><p className="mt-1 text-xs text-white/55">Lengkapi empat bagian berikut. Draft tersimpan otomatis.</p></div></div>
+              <div className="flex items-center gap-4"><span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-accent-400"><ClipboardList className="size-6" /></span><div><h2 className="text-lg font-bold">Penerimaan perangkat</h2><p className="mt-1 text-xs text-white/80">Lengkapi empat bagian berikut. Draft tersimpan otomatis.</p></div></div>
               <div className="flex flex-wrap gap-2" aria-label={`${completedSections.filter(Boolean).length} dari 4 bagian lengkap`}>
-                {["Pelanggan", "Perangkat", "Keluhan", "Foto"].map((label, i) => <span key={label} className={cn("inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs", completedSections[i] ? "bg-accent-400/15 text-accent-400" : "bg-white/[0.06] text-white/45")}><span className="inline-flex size-4 items-center justify-center text-[10px] font-semibold">{completedSections[i] ? <Check className="size-3.5" /> : i + 1}</span>{label}</span>)}
+                {["Pelanggan", "Perangkat", "Keluhan", "Foto"].map((label, i) => <span key={label} className={cn("inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs", completedSections[i] ? "bg-accent-400/15 text-accent-400" : "bg-white/[0.06] text-white/80")}><span className="inline-flex size-4 items-center justify-center text-xs font-semibold">{completedSections[i] ? <Check className="size-3.5" /> : i + 1}</span>{label}</span>)}
               </div>
             </section>
             <section className="rounded-[1.75rem] bg-brand-950 p-5 text-white lg:hidden" aria-label="Persiapan nota baru">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50">Penerimaan servis</p>
+                  <p className="text-xs font-semibold text-white/80">Penerimaan servis</p>
                   <h2 className="mt-2 text-[1.4rem] font-bold leading-tight">Lengkapi 4 bagian,<br />nota siap disimpan.</h2>
                 </div>
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-accent-400"><ClipboardList className="size-5" /></span>
               </div>
               <div className="mt-5 flex items-center justify-between">
-                <p className="text-xs text-white/60">Draft tersimpan otomatis</p>
+                <p className="text-xs text-white/80">Draft tersimpan otomatis</p>
                 <p className="text-xs font-semibold text-accent-400">{completedSections.filter(Boolean).length} / 4 lengkap</p>
               </div>
               <div className="mt-3 grid grid-cols-4 gap-2" aria-label={`${completedSections.filter(Boolean).length} dari 4 bagian lengkap`}>

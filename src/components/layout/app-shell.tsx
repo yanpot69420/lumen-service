@@ -44,7 +44,7 @@ export function SyncPill({ light = false }: { light?: boolean; }) {
   const Icon = waiting ? Cloud : m.icon;
   const tone = waiting ? (light ? "text-accent-700" : "text-accent-400") : light ? ({ off: "text-slate-500", idle: "text-brand-700", syncing: "text-accent-700", error: "text-accent-700", offline: "text-slate-500" } as const)[s.state] : m.cls;
   return (
-    <div className={cn("flex flex-wrap items-center gap-1.5 px-2 text-[11px] font-medium", light ? "text-slate-500" : "text-slate-400")} role="status">
+    <div className={cn("flex flex-wrap items-center gap-1.5 px-2 text-xs font-medium", light ? "text-slate-500" : "text-slate-400")} role="status">
       <Icon className={cn("size-3.5", tone, s.state === "syncing" && "animate-spin")} />
       <span className={tone}>{waiting ? s.blocked > 0 ? "Antrean tertahan" : "Menunggu pengiriman" : m.text}</span>
       {s.error && <span className={cn("w-full break-words", light ? "text-accent-700" : "text-accent-400")}>{s.error}</span>}
@@ -52,7 +52,7 @@ export function SyncPill({ light = false }: { light?: boolean; }) {
       {s.blocked > 0 && <span className="w-full">{s.rejected.length > 0 ? `${s.rejected.length} transaksi perlu diselesaikan di Rincian sinkronisasi.` : `${s.blocked} perubahan menunggu akun pembuat atau transaksi sebelumnya.`}</span>}
       {(s.pending > 0 || s.state === "error") && <NavLink to="/app/sinkronisasi" className="underline">Rincian sinkronisasi</NavLink>}
       {s.pending > 0 && (
-        <span className={cn("ml-auto rounded-full px-1.5 text-[10px]", light ? "bg-brand-100 text-brand-700" : "bg-white/10")}>
+        <span className={cn("ml-auto rounded-full px-1.5 text-xs", light ? "bg-brand-100 text-brand-700" : "bg-white/10")}>
           {s.pending} antre
         </span>
       )}
@@ -114,7 +114,7 @@ export function AppShell() {
       to={to}
       className={({ isActive }) =>
         cn(
-          "desktop-nav-item relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors",
+          "desktop-nav-item relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition-colors",
           isActive && "is-active",
         )
       }
@@ -136,17 +136,15 @@ export function AppShell() {
         <Link to="/app/beranda" className="mb-7 mt-2 flex items-center gap-2.5 px-2">
           <BrandMark />
           <div>
-            <p className="text-sm font-bold tracking-tight text-brand-950">{BRAND_NAME}</p>
-            <p className="mt-0.5 text-[10px] text-slate-400">Ruang kerja toko</p>
+            <p className="font-display text-[17px] font-semibold leading-tight text-brand-950">{BRAND_NAME}</p>
           </div>
         </Link>
         <Link to="/app/servis/baru" onClick={(event) => {
           if (pathname === "/app/servis/baru") { event.preventDefault(); window.dispatchEvent(new Event("lumen:new-service")); }
-        }} className="mb-6 inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-[14px] bg-accent-500 px-4 text-sm font-semibold text-brand-950 transition-colors hover:bg-accent-400"><Plus className="size-4" /> Buat nota servis</Link>
+        }} className="clay-key mb-5 inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-[20px] px-4 text-sm font-bold hover:bg-accent-400"><Plus className="size-4" /> Buat nota servis</Link>
         <nav aria-label="Navigasi ruang kerja" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain">
-          <p className="mb-2 px-3 text-[9px] font-semibold uppercase tracking-[.17em] text-slate-400">Operasional</p>
           {visibleMainNav.map((n) => navItem(n.to, n.label, n.icon))}
-          <p className="mb-2 mt-5 px-3 text-[9px] font-semibold uppercase tracking-[.17em] text-slate-400">Pengelolaan</p>
+          <div aria-hidden className="h-3 shrink-0" />
           {moreNav
             .filter((n) => !n.ownerOnly || user.role === "owner")
             .filter(
@@ -161,20 +159,20 @@ export function AppShell() {
                 n.to === "/app/koreksi" ? pendingCorrections : undefined,
               ),
             )}
-          <div className="mt-3 border-t border-slate-100 pt-3">{navItem("/", "Web Publik", Globe)}</div>
+          {navItem("/", "Halaman publik", Globe)}
         </nav>
         <div className="mb-2 mt-3 shrink-0">
           <SyncPill light />
         </div>
-        <div className="mt-2 flex shrink-0 items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-200 text-xs font-bold text-brand-800">
+        <div className="mt-2 flex shrink-0 items-center gap-2.5 clay-well rounded-[20px] p-2.5">
+          <div className="flex size-9 shrink-0 items-center justify-center clay-puff rounded-[13px] text-xs font-bold text-brand-800">
             {user.name.slice(0, 1).toUpperCase()}
           </div>
           <Link to="/app/pengaturan" aria-label="Pengaturan akun" className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-brand-950">
               {user.name}
             </p>
-            <p className="text-[10px] text-slate-400">{ROLE_LABEL[user.role]}</p>
+            <p className="text-xs text-slate-500">{ROLE_LABEL[user.role]}</p>
           </Link>
           <button
             onClick={async () => {
@@ -190,7 +188,7 @@ export function AppShell() {
       </aside>
 
       {/* Konten */}
-      <main id="main-content" className="app-main min-w-0 flex-1 pb-28 lg:ml-60 lg:pb-8">
+      <main id="main-content" className="app-main min-w-0 flex-1 pb-28 lg:ml-[15rem] lg:pb-8">
         {isCloud && <div className="bg-brand-950 px-4 py-2 lg:hidden"><SyncPill /></div>}
         <Outlet />
       </main>
@@ -255,11 +253,10 @@ export function PageHeader({
   subtitle?: string;
 }) {
   return (
-    <header className="page-header sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <header className="page-header sticky top-0 z-20 backdrop-blur">
       <div className="page-header-inner flex h-14 items-center gap-3 px-4 lg:px-8">
         {back && <div className="page-header-back shrink-0">{back}</div>}
         <div className="min-w-0 flex-1">
-          <p className="page-header-eyebrow"><span className="lg:hidden">{BRAND_NAME}</span><span className="hidden lg:inline">Ruang kerja · {BRAND_NAME}</span></p>
           <h1 className="page-header-title truncate text-base font-bold lg:text-lg">{title}</h1>
           {subtitle && <p className="mt-1 hidden text-xs text-slate-500 lg:block">{subtitle}</p>}
         </div>

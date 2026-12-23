@@ -1,5 +1,6 @@
 import { can, canSeeMoney } from "@/auth/roles";
 import { useUser } from "@/auth/session";
+import { Illustration } from "@/components/illustration";
 import { PageBody, PageHeader } from "@/components/layout/app-shell";
 import { MethodPicker } from "@/components/method-picker";
 import { FirstPhoto } from "@/components/photos";
@@ -119,13 +120,13 @@ function UnitTab() {
     <div className="space-y-4 lg:space-y-5">
       <div className="overflow-hidden rounded-3xl bg-brand-950 p-5 text-white lg:hidden">
         <div className="flex items-start justify-between gap-3">
-          <div><p className="text-xs font-medium text-white/60">ETALASE UNIT</p><p className="mt-2 text-3xl font-bold tabular-nums">{units ? availableCount : "—"}<span className="ml-2 text-sm font-medium text-white/70">HP tersedia</span></p></div>
+          <div><p className="text-xs font-medium text-white/80">Etalase unit</p><p className="mt-2 text-3xl font-bold tabular-nums">{units ? availableCount : "—"}<span className="ml-2 text-sm font-medium text-white/80">HP tersedia</span></p></div>
           <span className="rounded-2xl bg-white/10 p-3 text-accent-400"><Smartphone className="size-6" /></span>
         </div>
-        {money && <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4"><div><p className="text-xs text-white/60">Nilai modal stok</p><p className="mt-1 text-base font-semibold tabular-nums">{rp(nilaiStok)}</p></div><button onClick={() => setShowSold((v) => !v)} aria-pressed={showSold} className="min-h-11 rounded-2xl bg-white/10 px-3 text-xs font-medium">{showSold ? "Hanya tersedia" : "Lihat terjual"}</button></div>}
+        {money && <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4"><div><p className="text-xs text-white/80">Nilai modal stok</p><p className="mt-1 text-base font-semibold tabular-nums">{rp(nilaiStok)}</p></div><button onClick={() => setShowSold((v) => !v)} aria-pressed={showSold} className="min-h-11 rounded-2xl bg-white/10 px-3 text-xs font-medium">{showSold ? "Hanya tersedia" : "Lihat terjual"}</button></div>}
       </div>
       <section className="hidden grid-cols-3 gap-4 lg:grid" aria-label="Ringkasan stok unit desktop">
-        <div className="rounded-[22px] bg-brand-950 p-5 text-white"><p className="text-xs text-white/60">Unit tersedia</p><p className="mt-3 text-3xl font-bold tabular-nums text-accent-400">{units ? availableCount : "—"}<span className="ml-2 text-xs font-medium text-white/50">HP</span></p><p className="mt-2 text-xs text-white/45">Siap ditawarkan ke pelanggan</p></div>
+        <div className="rounded-[22px] bg-brand-950 p-5 text-white"><p className="text-xs text-white/80">Unit tersedia</p><p className="mt-3 text-3xl font-bold tabular-nums text-accent-400">{units ? availableCount : "—"}<span className="ml-2 text-xs font-medium text-white/80">HP</span></p><p className="mt-2 text-xs text-white/80">Siap ditawarkan ke pelanggan</p></div>
         <div className="rounded-[22px] border border-slate-200/80 bg-white p-5"><p className="text-xs text-slate-500">{money ? "Nilai modal stok" : "Total unit tercatat"}</p><p className="mt-3 text-2xl font-bold tabular-nums text-brand-950">{money ? rp(nilaiStok) : units?.length ?? "—"}</p><p className="mt-2 text-xs text-slate-400">{money ? "Modal pada unit yang tersedia" : "Termasuk riwayat unit terjual"}</p></div>
         <div className="rounded-[22px] border border-slate-200/80 bg-white p-5"><p className="text-xs text-slate-500">Stok lebih dari 60 hari</p><p className="mt-3 text-3xl font-bold tabular-nums text-brand-950">{units?.filter((unit) => unit.status === "stok" && daysSince(unit.boughtAt) > 60).length ?? "—"}</p><p className="mt-2 text-xs text-slate-400">Prioritaskan penawaran unit ini</p></div>
       </section>
@@ -150,7 +151,7 @@ function UnitTab() {
         />
       )}
       <div className={cn("space-y-4 lg:space-y-0 lg:overflow-x-auto lg:rounded-[22px] lg:border lg:border-slate-200/80 lg:bg-white", !filtered?.length && "hidden")}>
-      {!!filtered?.length && <div className={cn("hidden gap-4 border-b border-slate-200/70 bg-slate-50 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 lg:grid", tableColumns)}><span className="col-span-2">Perangkat / identitas</span><span>Status</span>{money && <span className="text-right">Harga beli</span>}<span className="text-right">Nilai unit</span><span /></div>}
+      {!!filtered?.length && <div className={cn("hidden gap-4 border-b border-slate-200/70 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-400 lg:grid", tableColumns)}><span className="col-span-2">Perangkat / identitas</span><span>Status</span>{money && <span className="text-right">Harga beli</span>}<span className="text-right">Nilai unit</span><span /></div>}
       {filtered?.map((u) => {
         const umur = daysSince(u.boughtAt);
         return (
@@ -175,8 +176,8 @@ function UnitTab() {
               </p>
               <p className="mt-1 truncate text-xs text-slate-400">IMEI {u.imei}</p>
             </div>
-            <div className="hidden flex-col items-start gap-2 lg:flex"><UnitStatusTag status={u.status} />{u.status === "stok" && umur > 60 && <span className="text-[11px] font-medium text-red-500">{umur} hari di stok</span>}</div>
-            <div className="col-span-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 lg:hidden"><span className="font-mono text-[11px] font-medium text-slate-400">{u.kode}</span><ChevronRight className="size-4 text-slate-300" /></div>
+            <div className="hidden flex-col items-start gap-2 lg:flex"><UnitStatusTag status={u.status} />{u.status === "stok" && umur > 60 && <span className="text-xs font-medium text-red-500">{umur} hari di stok</span>}</div>
+            <div className="col-span-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-3 lg:hidden"><span className="font-mono text-xs font-medium text-slate-400">{u.kode}</span><ChevronRight className="size-4 text-slate-300" /></div>
             {money && <p className="hidden whitespace-nowrap text-right text-sm tabular-nums text-slate-600 lg:block">{rp(u.hargaBeli)}</p>}
             <div className="col-span-2 -mt-3 flex items-center justify-between gap-3 text-sm lg:col-span-1 lg:mt-0 lg:block lg:border-0 lg:pt-0 lg:text-right">
               {u.status === "stok" ? (
@@ -321,11 +322,11 @@ function PartTab() {
   return (
     <div className="space-y-4 lg:space-y-5">
       <div className="rounded-3xl bg-brand-950 p-5 text-white lg:hidden">
-        <div className="flex items-start justify-between"><div><p className="text-xs font-medium text-white/60">RAK SPAREPART</p><p className="mt-2 text-3xl font-bold tabular-nums">{parts ? parts.length : "—"}<span className="ml-2 text-sm font-medium text-white/70">jenis barang</span></p></div><span className="rounded-2xl bg-white/10 p-3 text-accent-400"><Package className="size-6" /></span></div>
-        <div className="mt-5 grid grid-cols-2 divide-x divide-white/10 border-t border-white/10 pt-4 text-sm"><div><p className="text-xs text-white/60">Tersedia</p><p className="mt-1 font-semibold">{parts?.filter((part) => part.stok > 0).length ?? "—"} jenis</p></div><div className="pl-5"><p className="text-xs text-white/60">Perlu restok</p><p className="mt-1 font-semibold text-accent-400">{parts?.filter((part) => part.stok <= part.minStok).length ?? "—"} jenis</p></div></div>
+        <div className="flex items-start justify-between"><div><p className="text-xs font-medium text-white/80">Rak sparepart</p><p className="mt-2 text-3xl font-bold tabular-nums">{parts ? parts.length : "—"}<span className="ml-2 text-sm font-medium text-white/80">jenis barang</span></p></div><span className="rounded-2xl bg-white/10 p-3 text-accent-400"><Package className="size-6" /></span></div>
+        <div className="mt-5 grid grid-cols-2 divide-x divide-white/10 border-t border-white/10 pt-4 text-sm"><div><p className="text-xs text-white/80">Tersedia</p><p className="mt-1 font-semibold">{parts?.filter((part) => part.stok > 0).length ?? "—"} jenis</p></div><div className="pl-5"><p className="text-xs text-white/80">Perlu restok</p><p className="mt-1 font-semibold text-accent-400">{parts?.filter((part) => part.stok <= part.minStok).length ?? "—"} jenis</p></div></div>
       </div>
       <section className="hidden grid-cols-3 gap-4 lg:grid" aria-label="Ringkasan sparepart desktop">
-        <button type="button" onClick={() => setStock("semua")} className="rounded-[22px] bg-brand-950 p-5 text-left text-white"><p className="text-xs text-white/60">Katalog barang</p><p className="mt-3 text-3xl font-bold tabular-nums text-accent-400">{parts?.length ?? "—"}<span className="ml-2 text-xs font-medium text-white/50">jenis</span></p><p className="mt-2 text-xs text-white/45">Sparepart dan aksesoris</p></button>
+        <button type="button" onClick={() => setStock("semua")} className="relative rounded-[22px] bg-brand-950 p-5 text-left text-white"><Illustration name="kotak-part" className="absolute -top-6 right-4 h-[104px] w-auto" /><p className="text-xs text-white/80">Katalog barang</p><p className="mt-3 text-3xl font-bold tabular-nums text-accent-400">{parts?.length ?? "—"}<span className="ml-2 text-xs font-medium text-white/80">jenis</span></p><p className="mt-2 text-xs text-white/80">Sparepart dan aksesoris</p></button>
         <button type="button" onClick={() => setStock("tersedia")} className="rounded-[22px] border border-slate-200/80 bg-white p-5 text-left transition-colors hover:border-brand-300"><p className="text-xs text-slate-500">Barang tersedia</p><p className="mt-3 text-3xl font-bold tabular-nums text-brand-950">{parts?.filter((part) => part.stok > 0).length ?? "—"}</p><p className="mt-2 text-xs text-slate-400">Siap dipakai atau dijual</p></button>
         <button type="button" onClick={() => setStock("perlu-restok")} className="rounded-[22px] border border-accent-200 bg-accent-50 p-5 text-left transition-colors hover:border-accent-400"><p className="text-xs text-brand-700">Perlu restok</p><p className="mt-3 text-3xl font-bold tabular-nums text-brand-950">{parts?.filter((part) => part.stok <= part.minStok).length ?? "—"}</p><p className="mt-2 text-xs text-brand-700/70">Stok menipis atau sudah habis</p></button>
       </section>
@@ -389,7 +390,7 @@ function PartTab() {
         <EmptyState icon={<Search />} title="Tidak ada barang yang cocok" hint="Coba nama lain atau reset pencarian dan filter." />
       )}
       <div className={cn("space-y-4 lg:space-y-0 lg:overflow-x-auto lg:rounded-[22px] lg:border lg:border-slate-200/80 lg:bg-white", !filtered?.length && "hidden")}>
-      {!!filtered?.length && <div className={cn("hidden items-center gap-4 border-b border-slate-200/70 bg-slate-50 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 lg:grid", tableColumns)}><span>Barang / kategori</span><span>Merek</span><span>Stok</span>{money && <span className="text-right" title="Modal rata-rata per pcs">Harga beli</span>}<span className="text-right">Harga jual</span><span /></div>}
+      {!!filtered?.length && <div className={cn("hidden items-center gap-4 border-b border-slate-200/70 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-400 lg:grid", tableColumns)}><span>Barang / kategori</span><span>Merek</span><span>Stok</span>{money && <span className="text-right" title="Modal rata-rata per pcs">Harga beli</span>}<span className="text-right">Harga jual</span><span /></div>}
       {filtered?.map((p) => (
         <PartRow
           key={p.id}
@@ -412,7 +413,7 @@ function PartTab() {
               p.stok <= p.minStok && "bg-red-100 text-red-700",
             )}
           >
-            {p.stok}<span className="hidden pl-1 font-normal opacity-70 lg:inline">pcs</span><span className="text-[9px] font-medium uppercase tracking-wide lg:hidden">{p.stok === 0 ? "habis" : p.stok <= p.minStok ? "menipis" : "stok"}</span>
+            {p.stok}<span className="hidden pl-1 font-normal opacity-70 lg:inline">pcs</span><span className="text-xs font-medium lg:hidden">{p.stok === 0 ? "habis" : p.stok <= p.minStok ? "menipis" : "stok"}</span>
           </Tag>
           {money && <p className="hidden whitespace-nowrap text-right text-sm tabular-nums text-slate-600 lg:block">{rp(p.hargaModal)}</p>}
           <div className="col-span-2 flex items-center justify-between border-t border-slate-100 pt-3 lg:contents"><p className="font-bold tabular-nums lg:text-right lg:text-sm lg:text-brand-950">{rp(p.hargaJual)}<span className="ml-1 text-xs font-normal text-slate-400 lg:hidden">/ pcs</span></p>{money && <span className="flex items-center gap-1 text-xs text-slate-400 lg:hidden">Kelola <ChevronRight className="size-4" /></span>}</div>

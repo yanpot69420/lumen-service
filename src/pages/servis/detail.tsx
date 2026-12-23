@@ -213,11 +213,11 @@ export function ServisDetailPage() {
           <CardContent className="lg:p-6">
             <div className="-mx-4 -mt-4 flex flex-col gap-4 bg-brand-950 p-5 text-white lg:-mx-6 lg:-mt-6 lg:flex-row lg:items-start lg:justify-between lg:gap-3 lg:p-6">
               <div className="min-w-0">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50">Perangkat pelanggan</p>
+                <p className="mb-2 text-xs font-semibold text-white/80">Perangkat pelanggan</p>
                 <p className="break-words text-2xl font-bold leading-tight lg:text-[1.5rem]">
                   {ticket.brand} {ticket.model}
                 </p>
-                <p className="mt-2 break-words text-sm leading-relaxed text-white/65">
+                <p className="mt-2 break-words text-sm leading-relaxed text-white/80">
                   {ticket.customerName}
                   {ticket.phone && ` · ${ticket.phone}`}
                 </p>
@@ -249,7 +249,7 @@ export function ServisDetailPage() {
                 </button>}
               </div>
             </div>
-            <p className="mb-2 mt-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400 lg:mt-5">Keluhan perangkat</p>
+            <p className="mb-2 mt-4 text-xs font-semibold text-slate-400 lg:mt-5">Keluhan perangkat</p>
             <p className="rounded-2xl bg-slate-50 p-3 text-sm leading-relaxed lg:rounded-xl lg:p-4">
               {ticket.keluhan}
             </p>

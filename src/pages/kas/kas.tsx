@@ -1,6 +1,7 @@
 import { canSeeMoney } from "@/auth/roles";
 import { useUser } from "@/auth/session";
 import { CashDescription } from "@/components/cash-description";
+import { Illustration } from "@/components/illustration";
 import { PageBody, PageHeader } from "@/components/layout/app-shell";
 import { MethodPicker, MethodTag } from "@/components/method-picker";
 import { PurchaseCorrection } from "@/components/purchase-correction";
@@ -80,10 +81,10 @@ export function KasPage() {
         />
         </div>
         <section className="space-y-3 lg:hidden" aria-label="Ringkasan kas">
-          <div className="rounded-[26px] bg-brand-950 p-5 text-white">
-            <div className="flex items-center gap-2 text-xs text-white/60"><Wallet className="size-4 text-accent-400" /> {isToday ? "Tunai di laci" : "Arus kas bersih"}</div>
+          <div className="relative rounded-[26px] bg-brand-950 p-5 text-white"><Illustration name="celengan-ayam" className="absolute -top-8 right-4 h-[76px] w-auto" />
+            <div className="flex items-center gap-2 text-xs text-white/80"><Wallet className="size-4 text-accent-400" /> {isToday ? "Tunai di laci" : "Arus kas bersih"}</div>
             <p className="mt-3 break-words text-[30px] font-semibold leading-tight tracking-[-0.04em] tabular-nums">{rp(isToday ? (expected ?? 0) : masuk - keluar)}</p>
-            <p className="mt-2 text-xs leading-relaxed text-white/50">{isToday ? "Perkiraan uang tunai. QRIS dan transfer terpisah." : `Pemasukan dikurangi pengeluaran pada ${fmtDate(new Date(`${day}T12:00:00+08:00`).getTime())}.`}</p>
+            <p className="mt-2 text-xs leading-relaxed text-white/80">{isToday ? "Perkiraan uang tunai. QRIS dan transfer terpisah." : `Pemasukan dikurangi pengeluaran pada ${fmtDate(new Date(`${day}T12:00:00+08:00`).getTime())}.`}</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-[22px] border border-slate-200 bg-white p-4"><p className="flex items-center gap-2 text-xs text-slate-500"><ArrowDownLeft className="size-4 text-brand-600" /> Masuk</p><p className="mt-2 break-words text-lg font-bold tracking-tight text-brand-700 tabular-nums">{rp(masuk)}</p></div>
@@ -91,7 +92,7 @@ export function KasPage() {
           </div>
         </section>
         <section className="hidden grid-cols-3 gap-4 lg:grid" aria-label="Ringkasan kas desktop">
-          <div className="rounded-[22px] bg-brand-950 p-6 text-white"><p className="flex items-center gap-2 text-sm text-white/65"><Wallet className="size-4 text-accent-400" />{isToday ? "Tunai di laci" : "Arus kas bersih"}</p><p className="mt-3 break-words text-3xl font-semibold tracking-tight tabular-nums">{rp(isToday ? (expected ?? 0) : masuk - keluar)}</p><p className="mt-2 text-xs leading-relaxed text-white/50">{isToday ? "Perkiraan tunai, di luar QRIS dan transfer." : "Pemasukan dikurangi pengeluaran tanggal ini."}</p></div>
+          <div className="relative rounded-[22px] bg-brand-950 p-6 text-white"><Illustration name="celengan-ayam" className="absolute -top-7 right-4 h-[84px] w-auto" /><p className="flex items-center gap-2 text-sm text-white/80"><Wallet className="size-4 text-accent-400" />{isToday ? "Tunai di laci" : "Arus kas bersih"}</p><p className="mt-3 break-words text-3xl font-semibold tracking-tight tabular-nums">{rp(isToday ? (expected ?? 0) : masuk - keluar)}</p><p className="mt-2 text-xs leading-relaxed text-white/80">{isToday ? "Perkiraan tunai, di luar QRIS dan transfer." : "Pemasukan dikurangi pengeluaran tanggal ini."}</p></div>
           <div className="rounded-[22px] border border-slate-200 bg-white p-6"><p className="flex items-center gap-2 text-sm text-slate-500"><ArrowDownLeft className="size-4 text-brand-600" /> Uang masuk</p><p className="mt-3 break-words text-3xl font-semibold tracking-tight text-brand-700 tabular-nums">{rp(masuk)}</p><p className="mt-2 text-xs text-slate-400">Seluruh metode pembayaran</p></div>
           <div className="rounded-[22px] border border-slate-200 bg-white p-6"><p className="flex items-center gap-2 text-sm text-slate-500"><ArrowUpRight className="size-4 text-slate-500" /> Uang keluar</p><p className="mt-3 break-words text-3xl font-semibold tracking-tight text-slate-700 tabular-nums">{rp(keluar)}</p><p className="mt-2 text-xs text-slate-400">Seluruh metode pembayaran</p></div>
         </section>
@@ -132,10 +133,10 @@ export function KasPage() {
             hint="Transaksi servis & jual-beli tercatat otomatis di sini."
           />
         )}
-        <div className="flex items-end justify-between px-1 lg:hidden"><div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-slate-400">Catatan harian</p><h2 className="mt-1 text-base font-bold tracking-tight">Aktivitas kas</h2></div><span className="text-xs text-slate-500">{entries?.length ?? 0} transaksi</span></div>
+        <div className="flex items-end justify-between px-1 lg:hidden"><div><p className="text-xs font-bold text-slate-400">Catatan harian</p><h2 className="mt-1 text-base font-bold tracking-tight">Aktivitas kas</h2></div><span className="text-xs text-slate-500">{entries?.length ?? 0} transaksi</span></div>
         <div className="space-y-3 lg:space-y-0 lg:overflow-hidden lg:rounded-[22px] lg:border lg:border-slate-200 lg:bg-white">
           <div className="hidden items-center justify-between border-b border-slate-100 px-6 py-5 lg:flex"><div><h2 className="text-base font-semibold text-brand-950">Jurnal transaksi</h2><p className="mt-1 text-xs text-slate-500">Pencatatan otomatis dan manual pada tanggal yang dipilih.</p></div><span className="rounded-full bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700">{entries?.length ?? 0} transaksi</span></div>
-          <div aria-hidden className="hidden grid-cols-[40px_minmax(0,1fr)_100px_140px_36px] gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 lg:grid"><span className="col-span-2">Transaksi</span><span>Metode</span><span className="text-right">Nominal</span><span /></div>
+          <div aria-hidden className="hidden grid-cols-[40px_minmax(0,1fr)_100px_140px_36px] gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-3 text-xs font-semibold text-slate-400 lg:grid"><span className="col-span-2">Transaksi</span><span>Metode</span><span className="text-right">Nominal</span><span /></div>
           {entries?.map((e) => (
             <div
               key={e.id}
@@ -160,7 +161,7 @@ export function KasPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <CashDescription entry={e} part={e.refType === "part" ? partsById.get(e.refId ?? "") : undefined} />
-                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-relaxed text-slate-400 lg:text-xs">
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-relaxed text-slate-400 lg:text-xs">
                   {fmtTime(e.at)} · {CASH_CATEGORY_LABEL[e.category]} · {e.byName}
                   <span className="lg:hidden"><MethodTag method={methodOf(e)} /></span>
                   {e.voided === 1 && " · DIBATALKAN"}

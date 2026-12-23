@@ -66,7 +66,8 @@ export interface MonthlyReport {
   perMethod: Record<CashMethod, { masuk: number; keluar: number; }>;
 }
 
-function closedAt(t: Ticket): number | undefined {
+/** Waktu nota ditutup; modal sparepart dibebankan pada hari ini. */
+export function closedAt(t: Ticket): number | undefined {
   if (t.status !== "diambil" && t.status !== "batal") return undefined;
   for (let i = t.history.length - 1; i >= 0; i--) {
     if (t.history[i].status === t.status) return t.history[i].at;
